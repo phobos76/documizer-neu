@@ -10,7 +10,7 @@ import { titel, ordnername, oberordner, ordnerzeichen } from './namen.js';
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
 const zahl = n => n.toLocaleString('de-DE');
-const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: 'tuerkis', sicht: 'ordner', symbol: '', feiertage: true, sperreGefragt: false };
+const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: 'tuerkis', sicht: 'ordner', symbol: '', feiertage: true, sperreGefragt: false, vollHinweise: 0 };
 
 const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
 
@@ -418,7 +418,7 @@ async function zeigen() {
   else if (m === 'datum') {
     const jahre = await frage('jahre'), da = jahre.map(([j]) => j);
     // Beginnen mit dem laufenden oder letzten vergangenen Jahr, nicht mit einem Lesefehler aus der Zukunft
-    if (!da.includes(jahr)) jahr = da.find(j => j && j <= heute().slice(0, 4)) ?? da[0] ?? '';
+    if (jahr !== '' && !da.includes(jahr)) jahr = da.find(j => j && j <= heute().slice(0, 4)) ?? da[0] ?? '';
     daten = { jahre, docs: await frage('jahr', { jahr }) };
   }
   if (nr !== zeigenr) return;
@@ -426,8 +426,9 @@ async function zeigen() {
     $('r-' + b).querySelector('small').textContent = zahl(ergebnis.zahl[k]);
     $('r-' + b).setAttribute('aria-selected', String(einst.bereich === b));
   }
-  const teilen = breit.matches && !bilder;
-  if (blatt && geteilt() && bilder) schliessen();
+  // Treffer und Bilder brauchen die ganze Breite, das vorher rechts gezeigte Dokument gehört nicht dazu
+  const teilen = breit.matches && !bilder && !sucht;
+  if (blatt && geteilt() && (bilder || sucht)) schliessen();
   document.body.classList.toggle('geteilt', teilen);
   document.body.classList.toggle('sucht', sucht);
   $('kopf-haupt').hidden = m === 'ordner';
@@ -443,7 +444,7 @@ async function zeigen() {
   else if (m === 'datum') { liste = nachTagen(daten.docs); bauen = tagZeile; }
   else { liste = m === 'start' ? daten.neueste : daten.docs; bauen = d => dokZeile(d, typbild(d.name), infoZeile(d, false)); }
   gezeigt = 0;
-  lage(m === 'treffer' ? lageText() || (liste.length ? '' : 'Hier gibt es noch nichts.') : '');
+  lage(m === 'treffer' ? lageText() || (liste.length ? '' : 'Hier gibt es noch nichts.') : m === 'datum' && !jahr && !liste.length ? 'Alle Dokumente haben ein Datum.' : '');
   stapel();
   nachladen.disconnect();
   nachladen.observe($('ende'));
@@ -474,9 +475,10 @@ function infoKnopf(d) {
 }
 
 function dokZeile(d, links, info) {
-  const b = el('button', { onclick: () => oeffnen(d) }, links, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: info }));
+  const b = el('button', { onclick: () => oeffnen(d) }, links), zeile = el('div', {}, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: info }));
+  b.append(zeile);
   const p = sucht && (d.stelle || d.fehler);
-  if (p) b.append(el('p', {}, markiert(p, d.marken)));
+  if (p) zeile.append(el('p', {}, markiert(p, d.marken)));
   const li = el('li', {}, b), i = infoKnopf(d);
   li.dataset.id = d.id;
   if (i) { li.className = 'mit-info'; li.append(i); }
@@ -487,7 +489,7 @@ function bildZeile(d) {
   const r = el('div', { className: 'bild', textContent: d.vorschau ? '' : 'Keine Vorschau' }), text = d.beschreibung || titel(d.name, d.absender);
   r.d = d;
   if (d.vorschau) bildSicht.observe(r);
-  const li = el('li', {}, el('button', { onclick: () => oeffnen(d) }, r, el('b', {}, markiert(text, d.marken)), el('small', { textContent: [datumText(d), namen[d.person] || d.person].filter(Boolean).join(' · ') })));
+  const li = el('li', {}, el('button', { onclick: () => oeffnen(d, liste) }, r, el('b', {}, markiert(text, d.marken)), el('small', { textContent: [datumText(d), namen[d.person] || d.person].filter(Boolean).join(' · ') })));
   li.dataset.id = d.id;
   return li;
 }
@@ -501,7 +503,7 @@ function nachTagen(docs) {
   for (const d of docs) {
     if (monat(d) !== m) { m = monat(d); t = null; erg.push({ kopf: jahr ? MONATE[+m - 1] || 'Ohne Monat' : 'Ohne Datum', zahl: zahlen.get(m) }); }
     const tag = jaTag(d);
-    erg.push({ d, tag: tag === t ? '' : tag });
+    erg.push({ d, tag: jahr && tag === t ? '' : tag });      // ohne Datum: null, dann steht dort der Dateityp
     t = tag;
   }
   return erg;
@@ -554,14 +556,23 @@ function sternen(p, b) {
   sichern();
 }
 
+let leisteBei = null;
 function jahrKopf(jahre) {
   const zukunft = ([j]) => (!j ? 2 : +(j > heute().slice(0, 4)));      // Lesefehler wie 2062 nach hinten
   const l = el('div', { className: 'jahre', role: 'group', ariaLabel: 'Jahr' }, ...[...jahre].sort((a, b) => zukunft(a) - zukunft(b)).map(([j, n]) => {
-    const b = el('button', { textContent: j || 'Ohne Datum', ariaLabel: `${j || 'Ohne Datum'}, ${zahl(n)} Dokumente`, onclick: async () => { jahr = j; await zeigen(); scrollTo(0, 0); } });
+    const b = el('button', { textContent: j || 'Ohne Datum', ariaLabel: `${j || 'Ohne Datum'}, ${zahl(n)} Dokumente`, onclick: async () => {
+      // Das gewählte Jahr noch einmal antippen: keines gewählt, also Dokumente ohne Datum. Die Leiste bleibt dabei stehen
+      leisteBei = j === jahr ? l.scrollLeft : null;
+      jahr = j !== jahr ? j : j ? '' : null;
+      await zeigen();
+      scrollTo(0, 0);
+    } });
     b.setAttribute('aria-pressed', String(j === jahr));
     return b;
   }));
-  requestAnimationFrame(() => { const a = l.querySelector('[aria-pressed=true]'); if (a) l.scrollLeft = a.offsetLeft - l.clientWidth / 2 + a.clientWidth / 2; });
+  const bei = jahr === '' ? leisteBei : null;
+  leisteBei = null;
+  requestAnimationFrame(() => { const a = l.querySelector('[aria-pressed=true]'); if (bei !== null) l.scrollLeft = bei; else if (a) l.scrollLeft = a.offsetLeft - l.clientWidth / 2 + a.clientWidth / 2; });
   return [l];
 }
 
@@ -599,6 +610,7 @@ function infoZeigen(d) {
   $('i-text').textContent = d.zusammenfassung || OHNE[d.ohne];
   $('i-ki').hidden = !d.zusammenfassung;
   $('i-worte').textContent = d.schlagworte ? 'Schlagwörter: ' + d.schlagworte : '';
+  $('i-datei').textContent = 'Datei: ' + d.name;
   $('i-oeffnen').onclick = () => { $('d-info').close(); oeffnen(d); };
   fensterZeigen('d-info');
 }
@@ -640,6 +652,7 @@ function blattFuellen(d) {
   $('b-worte').replaceChildren(...(d.schlagworte || '').split(',').map(w => w.trim()).filter(Boolean).slice(0, 8).map(w => el('span', { textContent: w })));
   $('b-pfad').textContent = d.ordner ? d.ordner.replaceAll('/', ' › ') : '';
   $('b-datei').textContent = d.holen ? '' : d.name;
+  $('b-ort').hidden = !!d.holen;
   $('a-blatt').hidden = false;
   blattStellen(innerHeight < 500);           // quer gehaltenes iPhone: erst einmal das Dokument zeigen
 }
@@ -649,11 +662,15 @@ function blattStellen(zu) {
   if (!zu) $('b-rest').scrollTop = 0;
 }
 
-async function oeffnen(d) {
+/** Dokument öffnen. reihe: die Bilder oder Fotos, zwischen denen das Wischen wechselt. */
+async function oeffnen(d, reihe = null) {
+  const eingeklappt = !!reihe && $('a-blatt').classList.contains('zu') && !!blatt;      // beim Wischen so lassen, wie es ist
   if (blatt) blatt.aufraeumen.forEach(f => f());
-  const b = blatt = { d, zoom: 1, textzoom: 1, grenzen: [.25, 10], textAn: false, aufraeumen: [] }, inhalt = $('a-inhalt');
+  const b = blatt = { d, reihe, zoom: 1, textzoom: 1, grenzen: [.25, 10], textAn: false, aufraeumen: [] }, inhalt = $('a-inhalt');
   blattFuellen(d);
-  $('a-seite').textContent = '';
+  if (eingeklappt) blattStellen(true);
+  inhalt.classList.remove('bild');
+  $('a-seite').textContent = reihe ? `${zahl(reihe.indexOf(d) + 1)} von ${zahl(reihe.length)}` : '';
   $('a-teilen').disabled = true;
   $('a-text').hidden = !d.hatText;
   $('a-text').textContent = 'Text';
@@ -665,6 +682,12 @@ async function oeffnen(d) {
   offenMarkieren();
   const warten = el('div', { className: 'warten', textContent: 'Wird geladen …' });
   inhalt.replaceChildren(warten);
+  if (reihe && d.vorschau) dateiHolen('v/' + d.datei).then(v => {      // bis das Bild da ist, schon die kleine Vorschau zeigen
+    if (blatt !== b || b.datei || !warten.isConnected || b.gescheitert) return;
+    const url = URL.createObjectURL(new Blob([v], { type: 'image/jpeg' }));
+    b.aufraeumen.push(() => URL.revokeObjectURL(url));
+    bildZeigen(b, url, '');
+  }).catch(() => {});
   try {
     if (!d.datei && !d.holen) throw new Error(d.groesse > 100 * 1024 * 1024 ? 'Diese Datei ist größer als 100 MB und liegt nur auf dem PC.' : 'Diese Datei konnte Documizer noch nicht ablegen. Aktualisiere am PC den Index.');
     const daten = await (d.holen || (f => dateiHolen('d/' + d.datei, f)))(n => { if (blatt === b) warten.textContent = `Wird geladen, ${zahl(Math.round(n / 1024))} KB …`; });
@@ -674,19 +697,35 @@ async function oeffnen(d) {
     $('a-teilen').disabled = false;
     if (endung === 'pdf') await pdfZeigen(b, daten);
     else if (typ.startsWith('image/')) {
-      const url = URL.createObjectURL(b.datei), img = el('img', { src: url, alt: d.beschreibung || d.name });
+      const url = URL.createObjectURL(b.datei);
       b.aufraeumen.push(() => URL.revokeObjectURL(url));
-      b.grenzen = [.2, 15];
-      b.zoomen = () => { img.style.width = b.zoom * 100 + '%'; };
-      img.onerror = () => { inhalt.replaceChildren(el('div', { className: 'warten', textContent: 'Dieses Bildformat lässt sich hier nicht zeigen. Über „Teilen“ öffnest du es in einer anderen App.' })); };
-      b.zoomen();
-      inhalt.replaceChildren(img);
+      await bildZeigen(b, url, d.beschreibung || d.name);
     } else await textZeigen(true);
   } catch (e) {
     if (blatt !== b) return;
+    b.gescheitert = true;
+    b.zoomen = null;
+    inhalt.classList.remove('bild');
     warten.textContent = e instanceof D.Fehlt && d.holen ? 'Documizer am PC hat dieses Dokument inzwischen übernommen.' : e instanceof D.Fehlt ? 'Dieses Dokument wird noch vom PC übertragen oder liegt nicht mehr in der Dropbox. Versuche es später noch einmal.' : e instanceof D.Offline ? 'Ohne Internet lassen sich nur Dokumente öffnen, die du schon einmal geöffnet hast.' : e.message;
     inhalt.replaceChildren(warten);
   }
+}
+
+/** Ein Bild so groß zeigen, dass es ganz zu sehen ist. */
+async function bildZeigen(b, url, alt) {
+  const inhalt = $('a-inhalt'), img = el('img', { src: url, alt });
+  try { await img.decode(); } catch {
+    if (blatt === b && alt) { b.zoomen = null; inhalt.classList.remove('bild'); inhalt.replaceChildren(el('div', { className: 'warten', textContent: 'Dieses Bildformat lässt sich hier nicht zeigen. Über „Teilen“ öffnest du es in einer anderen App.' })); }
+    return;
+  }
+  if (blatt !== b || (!alt && b.datei) || b.gescheitert) return;
+  const { naturalWidth: w, naturalHeight: h } = img;
+  b.grenzen = [.2, 15];
+  b.zoomen = () => { img.style.width = Math.min(inhalt.clientWidth, inhalt.clientHeight * w / h) * b.zoom + 'px'; };
+  b.anpassen = b.zoomen;
+  inhalt.classList.add('bild');
+  b.zoomen();
+  inhalt.replaceChildren(img);
 }
 
 async function pdfZeigen(b, daten) {
@@ -703,7 +742,7 @@ async function pdfZeigen(b, daten) {
   if (blatt !== b) return;
   const inhalt = $('a-inhalt'), erste = (await doc.getPage(1)).getViewport({ scale: 1 });
   const seiten = Array.from({ length: doc.numPages }, (_, i) => { const s = el('div', { className: 'seite' }); s.nr = i + 1; s.mass = erste; return s; });
-  const breite = s => { const w = Math.min(inhalt.clientWidth, 900) * b.zoom; s.style.width = w + 'px'; s.style.height = w * s.mass.height / s.mass.width + 'px'; };
+  const breite = s => { const w = Math.min(inhalt.clientWidth, voll() ? Infinity : 900) * b.zoom; s.style.width = w + 'px'; s.style.height = w * s.mass.height / s.mass.width + 'px'; };
   const dichte = Math.min(devicePixelRatio || 1, 3), pixel = s => Math.min(2400, s.clientWidth * dichte);
   const malen = async s => {
     if (s.dran === pixel(s)) return;
@@ -754,6 +793,17 @@ async function pdfZeigen(b, daten) {
     for (const s of seiten) if (s.dran) malen(s).catch(() => {});
     schaerfen();
   };
+  // Andere Breite, z. B. im Vollbild: neu einpassen und an derselben Stelle weiterlesen
+  let weite = inhalt.clientWidth;
+  b.anpassen = () => {
+    if (inhalt.clientWidth === weite || b.textAn) return;
+    weite = inhalt.clientWidth;
+    const oben = inhalt.getBoundingClientRect().top, s = seiten.find(x => x.getBoundingClientRect().bottom > oben) || seiten[0], r = s.getBoundingClientRect(), teil = (oben - r.top) / r.height;
+    b.zoomen(true);
+    const n = s.getBoundingClientRect();
+    inhalt.scrollTop += n.top + teil * n.height - oben;
+    zaehlen();
+  };
   b.zeigen();
   seiten[Math.min(b.d.seite, seiten.length - 1)].scrollIntoView();
   zaehlen();
@@ -799,6 +849,7 @@ async function textZeigen(nurText) {
   const b = blatt, text = await frage('text', { id: b.d.id });
   if (blatt !== b) return;
   b.textAn = true;
+  $('a-inhalt').classList.remove('bild');
   $('a-seite').textContent = nurText ? 'Nur Text' : 'Erkannter Text';
   const pre = el('pre', {}, text.trim() ? markiert(text.replaceAll('\f', '\n\n'), b.d.marken) : 'Zu dieser Datei gibt es keinen Text. Über „Teilen“ öffnest du sie in einer anderen App.');
   if (nurText) $('a-text').hidden = true;
@@ -815,6 +866,7 @@ function schliessen() {
   blatt = null;
   $('a-inhalt').replaceChildren();
   $('ansicht').hidden = true;
+  vollStellen(false);
   document.body.style.overflow = '';
   offenMarkieren();
   nachher?.();
@@ -841,7 +893,7 @@ $('o-suchen').onclick = async () => {
 };
 $('b-griff').onclick = () => blattStellen(!$('a-blatt').classList.contains('zu'));
 // Wer im Dokument blättert, will es lesen: Zusammenfassung einklappen
-for (const art of ['touchmove', 'wheel']) $('a-inhalt').addEventListener(art, () => { if (blatt && !geteilt()) blattStellen(true); }, { passive: true });
+for (const art of ['touchmove', 'wheel']) $('a-inhalt').addEventListener(art, () => { if (blatt && !geteilt() && !wisch?.quer && !(wisch && wisch.quer === null)) blattStellen(true); }, { passive: true });
 breit.addEventListener('change', () => { if ($('suche').hidden) return; zeigen().then(() => { if (blatt) document.body.style.overflow = geteilt() ? '' : 'hidden'; }); });
 $('a-text').onclick = async () => {
   const b = blatt;
@@ -869,6 +921,73 @@ function zoomen(f, x, y, fertig = true) {
 }
 $('a-groesser').onclick = () => zoomen(1.5);
 $('a-kleiner').onclick = () => zoomen(1 / 1.5);
+
+// ---------------------------------------------------------------- Vollbild und Wischen
+
+const voll = () => document.body.classList.contains('voll');
+let vollUhr;
+/** Nur noch das Dokument zeigen. Ein- und ausgeschaltet wird mit doppeltem Tippen. */
+function vollStellen(an) {
+  if (an === voll()) return;
+  document.body.classList.toggle('voll', an);
+  faerben();                               // die Leiste mit der Uhr oben wird mit schwarz
+  clearTimeout(vollUhr);
+  $('voll-hinweis').hidden = !an || einst.vollHinweise >= 3;
+  if ($('voll-hinweis').hidden) return;
+  einst.vollHinweise++;
+  sichern();
+  vollUhr = setTimeout(() => { $('voll-hinweis').hidden = true; }, 2500);
+}
+new ResizeObserver(() => blatt?.anpassen?.()).observe($('a-inhalt'));
+
+/** Zum nächsten (1) oder vorherigen (-1) Bild. */
+function nachbar(richtung) {
+  const r = blatt?.reihe, d = r?.[r.indexOf(blatt.d) + richtung];
+  if (d) oeffnen(d, r);
+  return !!d;
+}
+let wisch = null, getippt = null, fingerzeit = 0;
+const verschieben = (x, weich) => { const k = $('a-inhalt').firstElementChild; if (k) { k.style.transition = weich ? 'transform .18s ease-out' : ''; k.style.transform = x ? `translateX(${x}px)` : ''; } };
+$('a-inhalt').addEventListener('touchstart', e => {
+  fingerzeit = Date.now();
+  if (e.touches.length > 1) { if (wisch?.quer) verschieben(0, true); wisch = getippt = null; return; }
+  const { clientX: x, clientY: y } = e.touches[0];
+  // Ganz am Rand gehört das Wischen iOS (zurück)
+  wisch = { x, y, dx: 0, zeit: Date.now(), quer: blatt?.reihe && !blatt.textAn && blatt.zoom <= 1.01 && x > 24 && x < innerWidth - 24 ? null : false };
+}, { passive: true });
+$('a-inhalt').addEventListener('touchmove', e => {
+  if (!wisch || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - wisch.x, dy = e.touches[0].clientY - wisch.y;
+  if (Math.hypot(dx, dy) > 10) { wisch.bewegt = true; if (wisch.quer === null) wisch.quer = Math.abs(dx) > Math.abs(dy) * 1.2; }
+  if (!wisch.quer) return;
+  e.preventDefault();
+  const r = blatt.reihe, ziel = r[r.indexOf(blatt.d) + (dx < 0 ? 1 : -1)];
+  wisch.dx = dx;
+  verschieben(ziel ? dx : dx / 4);         // am ersten und letzten Bild nur ein Stück nachgeben
+}, { passive: false });
+$('a-inhalt').addEventListener('touchend', e => {
+  const w = wisch;
+  if (!w || e.touches.length) return;
+  wisch = null;
+  fingerzeit = Date.now();
+  if (w.quer) {
+    if (Math.abs(w.dx) < 70 && !(Math.abs(w.dx) > 25 && Date.now() - w.zeit < 250) || !nachbar(w.dx < 0 ? 1 : -1)) verschieben(0, true);
+    return;
+  }
+  if (w.bewegt || Date.now() - w.zeit > 300) { getippt = null; return; }
+  if (getippt && Date.now() - getippt.zeit < 350 && Math.hypot(w.x - getippt.x, w.y - getippt.y) < 40) {
+    e.preventDefault();                    // sonst markiert iOS dabei ein Wort
+    getippt = null;
+    vollStellen(!voll());
+  } else getippt = { x: w.x, y: w.y, zeit: Date.now() };
+}, { passive: false });
+$('a-inhalt').addEventListener('touchcancel', () => { if (wisch?.quer) verschieben(0, true); wisch = getippt = null; });
+$('a-inhalt').addEventListener('dblclick', () => { if (Date.now() - fingerzeit > 800) vollStellen(!voll()); });      // Maus und Trackpad
+addEventListener('keydown', e => {
+  if (!blatt || document.querySelector('dialog[open]') || document.activeElement?.matches('input,select')) return;
+  if (e.key === 'Escape' && voll()) vollStellen(false);
+  else if (blatt.zoom <= 1.01 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && nachbar(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+});
 
 // Zwei Finger: Größe ändern und verschieben. Den Zoom der ganzen Seite dabei unterdrücken
 let griff = null;
@@ -968,7 +1087,27 @@ $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = tr
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b in BEREICHE) $('r-' + b).onclick = async () => { await ordnerVerlassen(); einst.bereich = b; sichern(); if (ergebnis) { await zeigen(); scrollTo(0, 0); } };
 for (const s of ['ordner', 'datum']) $('s-' + s).onclick = async () => { einst.sicht = s; sichern(); await zeigen(); scrollTo(0, 0); };
-$('b-filter').onclick = () => { $('f-stufe').value = einst.stufe; fensterZeigen('d-filter'); };
+/** Vom App-Symbol aus: alles zurück auf Anfang. */
+async function heim() {
+  $('d-filter').querySelectorAll('input:not([type=checkbox])').forEach(f => { f.value = ''; });
+  $('f-person').value = $('f-sortierung').value = $('frage').value = '';
+  $('f-ganz').checked = $('f-name').checked = false;
+  $('b-leeren').hidden = true;
+  ordnerStellen('');
+  if (blatt) schliessen();
+  await ordnerVerlassen();
+  einst.bereich = 'dokumente';
+  einst.sicht = 'ordner';
+  sichern();
+  clearTimeout(uhr);
+  await suchen().catch(e => lage(e.message));
+}
+for (const b of document.querySelectorAll('.heim')) b.onclick = heim;
+$('b-filter').onclick = () => {
+  const j = new Date().getFullYear();
+  $('f-von').placeholder = $('f-bis').placeholder = j;
+  $('f-hinweis').textContent = `Möglich sind ${j}, 3.${j} oder 1.3.${j}.`;
+  $('f-stufe').value = einst.stufe; fensterZeigen('d-filter'); };
 $('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; stilZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; abmeldung = 0; platzZeigen(); fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name']) $(id).onchange = () => spaeter(0);
