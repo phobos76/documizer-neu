@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Documizer iOS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; connect-src 'self' blob: https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Documizer iOS">
+<meta name="theme-color" content="#0e7490">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<div id="rand" aria-hidden="true"></div>
+<main id="start" hidden>
+  <img class="symbol" src="icon-192.png" alt="" width="84" height="84">
+  <h1 id="s-titel">Documizer iOS</h1>
+  <div id="s-inhalt"></div>
+  <p id="s-fehler" class="fehler" role="alert"></p>
+</main>
+
+<div id="suche" hidden>
+  <header>
+    <div id="kopf-haupt">
+      <div class="erste"><img class="symbol" src="icon-192.png" alt="" width="44" height="44"><div class="wort"><h1>Documizer</h1><p id="stand"></p></div>
+        <button id="b-neu" class="rund" aria-label="Aktualisieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4.5v4.9h-4.9"/></svg></button>
+        <button id="b-mehr" class="rund" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg></button>
+      </div>
+      <div class="feld">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <input id="frage" type="search" enterkeyhint="search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="Strom Rechnung 2025" aria-label="Suchbegriffe">
+        <button id="b-leeren" aria-label="Suche löschen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+        <button id="b-filter" aria-label="Filter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span id="f-zahl"></span></button>
+      </div>
+      <div id="f-marken" hidden></div>
+      <div id="umschalter" role="tablist" aria-label="Ansicht">
+        <button id="s-ordner" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v12H3z"/></svg>Ordner</button>
+        <button id="s-datum" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5zM5 10h14M9 3v4M15 3v4"/></svg>Datum</button>
+      </div>
+    </div>
+    <div id="kopf-ordner" class="erste" hidden>
+      <button id="o-zurueck" class="rund" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <div class="wort"><p id="o-davor"></p><h1 id="o-name"></h1></div>
+      <button id="o-suchen" class="rund" aria-label="In diesem Ordner suchen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+    </div>
+  </header>
+  <div id="schmuck" hidden><div id="schmuck-band"></div><p id="schmuck-gruss"></p></div>
+  <button id="b-eingang" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m-4-4 4 4 4-4M4 14v5h16v-5"/></svg><span id="b-eingang-text"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  <p id="hinweis" class="tipp" hidden></p>
+  <p id="lage" aria-live="polite"></p>
+  <div id="vorne"></div>
+  <ol id="treffer"></ol>
+  <div id="ende"></div>
+  <nav id="leiste" aria-label="Bereiche">
+    <div class="reiter" role="tablist">
+      <button id="r-dokumente" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/></svg><small></small>Dokumente</button>
+      <button id="r-bilder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-4 3-5 5-5l9.5-9.5a2.1 2.1 0 0 1 3 3L12 18c0 2-3 3-8 2z"/></svg><small></small>Bilder</button>
+      <button id="r-fotos" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg><small></small>Fotos</button>
+    </div>
+    <button id="b-dazu" aria-label="Dokument hinzufügen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="n-zahl"></span></button>
+  </nav>
+</div>
+
+<dialog id="d-filter">
+  <form method="dialog">
+    <h2 tabindex="-1">Filter</h2>
+    <label>Person <select id="f-person"></select></label>
+    <label>Korrespondent <input id="f-absender" list="l-absender" autocomplete="off" placeholder="Alle"><datalist id="l-absender"></datalist></label>
+    <div id="f-ordner"></div>
+    <div class="paar">
+      <label>Von <input id="f-von" autocomplete="off" placeholder="2025"></label>
+      <label>Bis <input id="f-bis" autocomplete="off" placeholder="3.2025"></label>
+    </div>
+    <p class="klein" id="f-hinweis">Möglich sind 2025, 3.2025 oder 1.3.2025.</p>
+    <label class="schalter"><input type="checkbox" id="f-name"> Nur im Dateinamen</label>
+    <p class="klein">Ordner, Text und Schlagwörter zählen dann nicht.</p>
+    <label class="schalter"><input type="checkbox" id="f-ganz"> Nur ganze Wörter</label>
+    <p class="klein">Sonst findet „Gehalt“ auch „Gehaltsabrechnung“.</p>
+    <label>Ähnliche Schreibweisen <select id="f-stufe"><option value="0">Aus: nur genau so</option><option value="1">Leicht: ein Buchstabe</option><option value="2">Mittel: auch Meier und Mayer</option><option value="3">Stark: bis zu drei Buchstaben</option></select></label>
+    <p class="klein">Diese Wahl merkt sich die App, „Zurücksetzen“ ändert sie nicht.</p>
+    <label>Sortierung <select id="f-sortierung"><option value="">Beste Treffer zuerst</option><option value="neu">Neueste zuerst</option><option value="alt">Älteste zuerst</option><option value="name">Name</option></select></label>
+    <div class="paar"><button type="button" id="f-leeren">Zurücksetzen</button><button class="haupt">Fertig</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-mehr">
+  <form method="dialog">
+    <div class="marke"><img class="symbol" src="icon-192.png" alt="" width="52" height="52"><div><h2 tabindex="-1">Documizer iOS</h2><span>Einstellungen</span></div></div>
+    <div class="titel" id="e-stil-titel">Stil</div>
+    <div id="e-stile" role="radiogroup" aria-labelledby="e-stil-titel"></div>
+    <label>Darstellung <select id="e-farbe"><option value="">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label>
+    <p class="klein" id="e-farbe-hinweis" hidden>Lila gibt es nur dunkel.</p>
+    <label class="schalter"><input type="checkbox" id="e-feiertage"> Feiertagsdeko</label>
+    <label>Symbol in der App <select id="e-symbol"><option value="">Türkis</option><option value="nacht">Nachtblau</option><option value="hell">Hell</option></select></label>
+    <label>Beim Öffnen entsperren <select id="e-sperre"><option value="">Nicht nötig</option><option value="gesicht">Mit Face ID oder Touch ID</option><option value="passwort">Mit Passwort</option></select></label>
+    <details><summary>So suchst du</summary>
+      <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>Nur im Dateinamen</b> im Filter lässt den Inhalt außer Acht<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
+    <div class="titel">Speicherplatz</div>
+    <dl id="e-platz"><dt>Auf diesem Gerät</dt><dd id="p-hier"></dd><dt>In der Dropbox</dt><dd id="p-dort"></dd></dl>
+    <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
+    <button type="button" id="e-abmelden" class="gefahr">Abmelden und alles hier löschen</button>
+    <button class="haupt">Fertig</button>
+    <p class="klein" style="margin-top:14px">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
+  </form>
+</dialog>
+
+<dialog id="d-dazu">
+  <form method="dialog">
+    <h2 tabindex="-1">Dokument hinzufügen</h2>
+    <div id="n-recht" hidden>
+      <p><b>Dafür fehlt noch eine Erlaubnis.</b> Bisher darf Documizer iOS in deiner Dropbox nur lesen. So änderst du das einmalig:</p>
+      <ol><li>Öffne <b>dropbox.com/developers/apps</b>, am besten am PC, und wähle deine App.</li><li>Setze unter „Permissions“ den Haken bei <b>files.content.write</b> und klicke auf „Submit“.</li><li>Melde dich hier neu an. Passwort und Dokumente bleiben.</li></ol>
+      <button type="button" class="haupt" id="n-anmelden">Neu bei Dropbox anmelden</button>
+    </div>
+    <div id="n-wahl">
+      <p class="klein">Documizer holt es am PC ab und zeigt es unter „Alles in einem“. Übertragen wird es verschlüsselt.</p>
+      <div class="paar"><label class="quelle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>Foto aufnehmen<input id="n-foto" type="file" accept="image/*" capture="environment"></label><label class="quelle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/></svg>Fotos oder PDF wählen<input id="n-datei" type="file" accept="image/*,application/pdf" multiple></label></div>
+      <ol id="n-seiten"></ol>
+      <label class="schalter" id="n-einzeln-zeile" hidden><input type="checkbox" id="n-einzeln"> Jedes Foto als eigenes Dokument</label>
+      <label id="n-name-zeile" hidden>Bezeichnung (freiwillig) <input id="n-name" autocomplete="off" maxlength="80" placeholder="Brief vom Finanzamt"></label>
+      <label id="n-pw-zeile" hidden>Passwort aus Documizer, nur dieses eine Mal <input id="n-passwort" type="password" autocomplete="current-password"></label>
+    </div>
+    <p class="fehler" id="n-fehler" role="alert"></p>
+    <button type="button" id="n-unterwegs" hidden>Noch nicht vom PC übernommene ansehen</button>
+    <div class="paar"><button type="button" id="n-zu">Schließen</button><button class="haupt" id="n-los" disabled>Hinzufügen</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-eingang">
+  <form method="dialog">
+    <h2 tabindex="-1">Neue Dokumente</h2>
+    <p class="klein">Documizer am PC hat sie noch nicht übernommen. Bis dahin kannst du sie ansehen und löschen.</p>
+    <ul id="n-liste"></ul>
+    <p id="n-meldung" role="status"></p>
+    <div class="paar"><button type="button" id="n-neu">Neu nachsehen</button><button class="haupt">Fertig</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-gesicht">
+  <form method="dialog">
+    <h2 tabindex="-1">Face ID oder Touch ID einrichten</h2>
+    <p>Gib einmal dein Passwort aus Documizer ein. iOS fragt danach, ob es einen Passkey für „Documizer iOS“ sichern soll. Bestätige das.</p>
+    <label>Passwort aus Documizer <input id="g-passwort" type="password" autocomplete="current-password" required></label>
+    <p class="fehler" id="g-fehler" role="alert"></p>
+    <p class="klein">Dein Passwort bleibt gültig und ist der Ausweg, falls Face ID einmal nicht klappt.</p>
+    <div class="paar"><button type="button" id="g-abbrechen">Abbrechen</button><button class="haupt" id="g-los">Einrichten</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-info">
+  <form method="dialog">
+    <h2 tabindex="-1" id="i-name"></h2>
+    <p id="i-text"></p>
+    <p class="klein" id="i-worte"></p>
+    <p class="klein" id="i-ki">Von der KI erstellt, bitte im Zweifel im Dokument nachsehen.</p>
+    <div class="paar"><button type="button" id="i-oeffnen">Öffnen</button><button class="haupt">Schließen</button></div>
+  </form>
+</dialog>
+
+<div id="leer" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/></svg><p>Tippe links auf ein Dokument, dann erscheint es hier.</p></div>
+<section id="ansicht" hidden aria-label="Dokument">
+  <div class="kopf"><button id="a-zurueck" class="rund" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><span id="a-seite"></span><button id="a-text">Text</button><button id="a-kleiner" class="rund" aria-label="Kleiner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="a-groesser" class="rund" aria-label="Größer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button><button id="a-teilen" class="rund" aria-label="Teilen oder sichern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M6 11H5v10h14V11h-1"/></svg></button></div>
+  <div id="a-inhalt" tabindex="0"></div>
+  <div id="a-blatt">
+    <button id="b-griff" aria-controls="b-rest"><span class="griff" aria-hidden="true"></span><b id="b-titel"></b><small id="b-info"></small></button>
+    <div id="b-rest">
+      <div id="b-kurz"><div id="b-kurz-titel"></div><p id="b-text"></p><p class="klein" id="b-ki">Von der KI erstellt, im Zweifel im Dokument nachsehen.</p></div>
+      <div id="b-worte"></div>
+      <p class="klein" id="b-pfad"></p><p class="klein" id="b-datei"></p>
+    </div>
+  </div>
+</section>
+<script type="module" src="app.js"></script>
+</body>
+</html>
