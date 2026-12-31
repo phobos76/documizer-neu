@@ -1,25 +1,23 @@
 // Dokumente an Documizer am PC schicken: Fotos zu einem PDF zusammensetzen und verschlüsselt verpacken.
+import * as S from './scan.js';
+
 const text = new TextEncoder();
 const LANG = 3000;                       // längere Seite in Punkten, reicht der Texterkennung für A4
 
-/** Bild gedreht (0 bis 3 Vierteldrehungen) und verkleinert als JPEG. */
-export async function seiteAusBild(datei, dreh = 0) {
-  const url = URL.createObjectURL(datei), img = new Image();
-  try {
-    img.src = url;
-    await img.decode();                  // beachtet auch die Lage, in der das iPhone gehalten wurde
-  } catch {
-    throw new Error('Dieses Bild lässt sich nicht lesen.');
-  } finally {
-    URL.revokeObjectURL(url);
+/** Bild als JPEG, gedreht (0 bis 3 Vierteldrehungen), verkleinert und auf Wunsch zugeschnitten: { ecken, scan } */
+export async function seiteAusBild(datei, dreh = 0, schnitt = null) {
+  let bild = await S.laden(datei, schnitt ? 3800 : LANG);
+  if (schnitt) { const roh = bild; bild = S.anwenden(roh, schnitt, LANG); roh.width = roh.height = 0; }
+  const b = bild.width, h = bild.height, quer = dreh % 2 === 1;
+  let c = bild;
+  if (dreh) {
+    c = Object.assign(document.createElement('canvas'), { width: quer ? h : b, height: quer ? b : h });
+    const z = c.getContext('2d');
+    z.translate(c.width / 2, c.height / 2);
+    z.rotate(dreh * Math.PI / 2);
+    z.drawImage(bild, -b / 2, -h / 2);
+    bild.width = bild.height = 0;
   }
-  const f = Math.min(1, LANG / Math.max(img.naturalWidth, img.naturalHeight)), b = Math.round(img.naturalWidth * f), h = Math.round(img.naturalHeight * f), quer = dreh % 2 === 1;
-  const c = Object.assign(document.createElement('canvas'), { width: quer ? h : b, height: quer ? b : h }), z = c.getContext('2d');
-  z.fillStyle = '#fff';
-  z.fillRect(0, 0, c.width, c.height);
-  z.translate(c.width / 2, c.height / 2);
-  z.rotate(dreh * Math.PI / 2);
-  z.drawImage(img, -b / 2, -h / 2, b, h);
   const jpeg = await new Promise(gut => c.toBlob(gut, 'image/jpeg', .82));
   const seite = { jpeg, b: c.width, h: c.height };
   c.width = c.height = 0;                // Safari gibt den Speicher sonst erst spät frei

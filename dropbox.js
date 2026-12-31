@@ -1,4 +1,4 @@
-// Zugriff auf den App-Ordner in der Dropbox. Geschrieben wird nur in den Ordner „e“ (Eingang für den PC). Anmeldung mit PKCE, deshalb steckt kein Geheimnis im Code.
+// Zugriff auf den App-Ordner in der Dropbox. Geschrieben wird nur in die Ordner „e“ (Eingang für den PC) und „a“ (Aufträge an den PC). Anmeldung mit PKCE, deshalb steckt kein Geheimnis im Code.
 export class NeuAnmelden extends Error {}
 export class Fehlt extends Error {}
 export class Offline extends Error {}

@@ -17,13 +17,15 @@ export const schreiben = (n, k, v) => warte(lager(n, 'readwrite').put(v, k));
 export const loeschen = (n, k) => warte(lager(n, 'readwrite').delete(k));
 export const leeren = n => warte(lager(n, 'readwrite').clear());
 
+export const namen = n => warte(lager(n).getAllKeys());
+
 export async function alle(n) {
   const l = lager(n), [k, v] = await Promise.all([warte(l.getAllKeys()), warte(l.getAll())]);
   return k.map((name, i) => ({ name, ...v[i] }));
 }
 
-/** Zuletzt geöffnete Dokumente behalten, die ältesten weichen. */
-export async function dateiMerken(name, daten, grenze = 150e6) {
+/** Zuletzt geöffnete Dokumente behalten, die ältesten weichen. immer: Namen, die davon ausgenommen sind. */
+export async function dateiMerken(name, daten, immer = new Set(), grenze = 150e6) {
   try {
     await schreiben('dateien', name, { daten, zeit: Date.now(), groesse: daten.byteLength });
     const liste = await new Promise((gut, schlecht) => {
@@ -32,6 +34,6 @@ export async function dateiMerken(name, daten, grenze = 150e6) {
       r.onerror = () => schlecht(r.error);
     });
     let summe = 0;
-    for (const [k, , g] of liste.sort((a, b) => b[1] - a[1])) if ((summe += g) > grenze) await loeschen('dateien', k);
+    for (const [k, , g] of liste.sort((a, b) => b[1] - a[1])) if (!immer.has(k) && (summe += g) > grenze) await loeschen('dateien', k);
   } catch { /* voller Speicher ist kein Grund, das Dokument nicht zu zeigen */ }
 }
