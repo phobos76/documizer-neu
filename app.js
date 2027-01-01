@@ -1,6 +1,6 @@
 import { $, el, zahl, datum, heute, melden, dialog } from './grund.js';
 import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, voll, werkname, wahl, ablesen, standDialog, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
-import { uebersichtZeigen, uebersichtwahl, THEMEN, themaStellen } from './uebersichten.js';
+import { uebersichtZeigen, uebersichtwahl, ZEITRAEUME, THEMEN, themaStellen } from './uebersichten.js';
 import * as F from './fristen.js';
 import * as A from './analyse.js';
 import { pruefen, geraet } from './pruefen.js';
@@ -11,7 +11,7 @@ import { symbol as zeichen, symbolknopf } from './symbole.js';
 import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
 import { vorhalten } from './lesen.js';
 
-const GEBAUT = '01.01.2027, 17:28';                                // setzt paket.sh
+const GEBAUT = '01.01.2027, 19:45';                                // setzt paket.sh
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
 const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -22,7 +22,7 @@ const schritte = (...t) => el('ol', {}, t.map(x => el('li', { textContent: x }))
 
 // ---------------------------------------------------------------- Symbol
 
-let gelesen = '', eingeklappt = [], immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
+let gelesen = '', eingeklappt = [], immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', mittel = '30', thema = 'system';
 const bild = (art, px = 192) => `icon-${art === 'hell' ? 'hell-' : ''}${px}.png`;
 function symbolStellen(art) {
   symbol = art;
@@ -253,7 +253,7 @@ function uebersicht(liste) {
   const iphone = Math.min(innerWidth, innerHeight) < 600, b = symbolknopf('neu', 'Aktualisieren', abgleichen), aktiv = liste.filter(z => z.aktiv);
   b.id = 'b-neu';
   return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), el('div', { className: 'abgleich' }, stand.geholt && el('span', { className: 'klein leise' }, 'Zuletzt aktualisiert', el('br'), wann(stand.geholt)), b)), lage(), hinweisOffen(), daten && F.fristenstreifen(fristen(), daten.zaehler, daten.kann?.includes('frist') && abhaken), daten && wege(), umschalter(), iphone && liste.length > 1 && el('div', { className: 'allezu' }, liste.every(z => eingeklappt.includes(z.id)) ? knopf('Alle ausklappen', () => klappen(liste, false), 'flach') : knopf('Alle einklappen', () => klappen(liste, true), 'flach')),
-    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32, daten.immobilien, iphone ? { zu: eingeklappt, stellen: (nr, zu) => klappen([{ id: nr }], zu) } : null) : absatz(daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.')];
+    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32, daten.immobilien, iphone ? { zu: eingeklappt, stellen: (nr, zu) => klappen([{ id: nr }], zu) } : null, +mittel) : absatz(daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.')];
 }
 /** Zähler in der Übersicht auf eine Zeile verkürzen, nur am iPhone. Die Seite bleibt dabei stehen. */
 async function klappen(liste, zu) {
@@ -367,7 +367,7 @@ function einstellungen() {
   return [el('div', { className: 'kopf' }, el('h1', { textContent: 'Einstellungen' })),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Abgleich' }), lage(), absatz(stand.geholt ? `Zuletzt aktualisiert: ${wann(stand.geholt)}` : 'Noch nicht abgeglichen.'), daten && absatz(`Letzte Änderung am PC: ${wann(daten.zeit)}`),
       absatz('Neue Stände gehen verschlüsselt in deine Dropbox. Der PC übernimmt sie, sobald Meterizer dort läuft.', 'klein leise'), Object.assign(bildknopf('neu', 'Aktualisieren', abgleichen), { id: 'b-neu' })),
-    el('section', { className: 'karte' }, el('h2', { textContent: 'Übersicht' }), uebersichtwahl(uebersichtart, async art => { uebersichtart = art; zeigen(); await L.schreiben('werte', 'uebersicht', art); })),
+    el('section', { className: 'karte' }, el('h2', { textContent: 'Übersicht' }), uebersichtwahl(uebersichtart, async art => { uebersichtart = art; zeigen(); await L.schreiben('werte', 'uebersicht', art); }), el('p', { className: 'zeitwahl' }, el('span', { textContent: 'Verbrauch pro Tag im Durchschnitt über' }), wahl('Zeitraum', ZEITRAEUME, mittel, async w => { mittel = w; zeigen(); await L.schreiben('werte', 'mittel', w); }))),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Design' }), el('p', {}, wahl('Design', THEMEN, thema, async art => { themaStellen(thema = art); zeigen(); await L.schreiben('werte', 'thema', art); }))),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Symbol in der App' }), symbole(zeigen), absatz('Auf dem Home-Bildschirm bleibt das Symbol, das du beim Hinzufügen gewählt hast.', 'klein leise')),
     APPLE && !ALS_APP && el('section', { className: 'karte' }, el('h2', { textContent: 'Home-Bildschirm' }), absatz('Lege Meterizer iOS mit dem Symbol deiner Wahl auf den Home-Bildschirm.'), knopf('Symbol wählen und hinzufügen …', installieren)),
@@ -419,7 +419,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('.bild')) 
 async function start() {
   await L.oeffnen();
   symbolStellen(await L.lesen('werte', 'symbol') ?? 'dunkel');
-  uebersichtart = await L.lesen('werte', 'uebersicht') ?? uebersichtart;
+  uebersichtart = await L.lesen('werte', 'uebersicht') ?? uebersichtart; mittel = await L.lesen('werte', 'mittel') ?? mittel;
   immobilie = await L.lesen('werte', 'immobilie') ?? immobilie;
   eingeklappt = await L.lesen('werte', 'eingeklappt') ?? eingeklappt;
   gelesen = await L.lesen('werte', 'analyse_gelesen') ?? gelesen;

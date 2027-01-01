@@ -99,6 +99,20 @@ export function zuletzt(liste) {
   return erg;
 }
 
+/** Durchschnitt pro Tag über die letzten 7, 30 oder 365 Tage vor dem letzten Stand. tage = 0: alles, was bekannt ist. Dazu dieselben Tage im Vorjahr, sonst der gleich lange Zeitraum davor.
+    kurz: Es gibt noch nicht genug Werte für den ganzen Zeitraum. grob: Ein Teil stammt aus einem langen Abschnitt ohne Ablesung, dann wird nicht verglichen. */
+export function durchschnitt(liste, tage = 30) {
+  if (!liste.length) return {};
+  const anfang = Math.min(...liste.map(s => s.von)), ende = Math.max(...liste.map(s => s.bis)), zurueck = n => tage === 365 ? tagNr(vorJahr(alsDatum(n))) : n - tage;
+  const von = tage ? Math.max(anfang, zurueck(ende)) : anfang, t = zeitraum(liste, von, ende), grob = (a, b) => liste.some(s => s.bis > a && s.von < b && s.bis - s.von > 70 && (s.von < a || s.bis > b));
+  const erg = { proTag: t.menge / t.tage, von: alsDatum(von), bis: alsDatum(ende), tage: ende - von, wunsch: tage, kurz: tage > 0 && von > zurueck(ende), grob: tage > 0 && grob(von, ende) };
+  const gegen = (art, a, b) => { const v = zeitraum(liste, a, b); if (b <= a || v.tage < v.ganz || grob(a, b) || !(v.menge > 0)) return false; erg.gegen = { art, proTag: v.menge / v.tage, von: alsDatum(a), bis: alsDatum(b) }; return true; };
+  if (tage && !erg.grob && !gegen('vorjahr', tagNr(vorJahr(erg.von)), tagNr(vorJahr(erg.bis))) && !erg.kurz) gegen('davor', zurueck(von), von);
+  return erg;
+}
+/** Verbrauch von gestern, wenn gestern und heute abgelesen wurde */
+export const gestern = (liste, heute) => liste.find(s => s.bis === tagNr(heute) && s.von === s.bis - 1)?.menge;
+
 /** Alle Monate vom ersten bis zum letzten bekannten */
 export function alleMonate(liste) {
   const j = jahre(liste), a = Math.min(...liste.map(s => s.von)), b = Math.max(...liste.map(s => s.bis));
@@ -106,8 +120,8 @@ export function alleMonate(liste) {
 }
 
 /** Erwarteter Verbrauch nach dem letzten Stand, in ganzen Monaten und mindestens ein Jahr weit: Mittel derselben Monate aus den letzten drei Jahren.
-    Kennt ein Monat noch kein Vorjahr, gilt der Durchschnitt des letzten Jahres, dann ist die Prognose grob. null, wenn zu wenig bekannt ist. */
-export function prognose(liste, monateWeit = 12) {
+    Kennt ein Monat noch kein Vorjahr, gilt der Durchschnitt des letzten Jahres, dann ist die Prognose grob. In den Monaten aus pause gilt dann 0. null, wenn zu wenig bekannt ist. */
+export function prognose(liste, monateWeit = 12, pause = []) {
   if (!liste.length) return null;
   const ende = Math.max(...liste.map(s => s.bis)), jahr = zeitraum(liste, ende - 365, ende);
   if (jahr.tage < 28) return null;
@@ -122,11 +136,15 @@ export function prognose(liste, monateWeit = 12) {
       const t = zeitraum(liste, a, Math.min(b, ende));
       if (t.tage >= 20) { menge += t.menge; tage += t.tage; }
     }
-    if (!tage) { grob = true; menge = jahr.menge; tage = jahr.tage; }
+    if (!tage && pause.includes(((m + i) % 12))) tage = 1;
+    else if (!tage) { grob = true; menge = jahr.menge; tage = jahr.tage; }
     erg.push({ von, bis, menge: menge / tage * (bis - von) });
   }
   return { liste: erg, grob };
 }
+
+/** Im Winter wird nicht gegossen: November bis März, bei Wasserzählern hinter einem anderen */
+export const pause = z => z.art === 'wasser' && z.haupt_id ? [10, 11, 0, 1, 2] : [];
 
 /** Den Teil zwischen zwei Tagen herausschneiden */
 export const ausschnitt = (liste, von, bis) => liste.map(s => { const a = Math.max(s.von, von), b = Math.min(s.bis, bis); return b > a ? { ...s, von: a, bis: b, menge: s.menge * (b - a) / (s.bis - s.von) } : null; }).filter(Boolean);

@@ -14,18 +14,28 @@ function bild(quelle) { const h = document.createElement('div'); h.innerHTML = q
 const vorTagen = d => { const n = R.tagNr(heute()) - R.tagNr(d); return n === 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`; };
 const tagwert = w => zahl(w, w < 10 ? 2 : 1);
 
+/** Zeitraum, über den die Übersicht mittelt, in Tagen. 0 steht für alles. */
+export const ZEITRAEUME = [['7', '7 Tage'], ['30', '30 Tage'], ['365', '12 Monate'], ['0', 'Gesamtzeitraum']];
+const dauer = a => a.wunsch === 365 && !a.kurz ? '12 Monate' : `${a.tage} Tage`;
+
 /** Alles, was die Karten über einen Zähler wissen müssen */
-function lage(z) {
-  const bezug = verbrauchVon(z, 'bezug'), ein = verbrauchVon(z, 'einspeisung'), nurEin = !z.zaehlwerke.some(w => w.richtung === 'bezug'), liste = nurEin ? ein : bezug, a = R.zuletzt(liste);
-  const staende = z.zaehlwerke.map(w => ({ w, s: w.staende.at(-1) })).filter(x => x.s), letzter = staende.map(x => x.s.datum).sort().at(-1), e = nurEin ? {} : R.zuletzt(ein);
-  const bis = [a.bis, e.bis].filter(Boolean).sort().at(-1), ende = bis && R.alsDatum(R.tagNr(bis) - 1), um = (w, gleich, sonst) => { if (!(w > 0)) return ''; const d = Math.round((a.proTag / w - 1) * 100); return d ? `${zahl(Math.abs(d))} % ${d > 0 ? 'mehr' : 'weniger'} ${sonst}` : gleich; };
-  const ab = a.davorVon && `vom ${datum(a.davorVon).slice(0, a.davorVon.slice(0, 4) === a.davorBis.slice(0, 4) ? 6 : 10)} bis ${datum(a.davorBis)}`;
+function lage(z, tage) {
+  const bezug = verbrauchVon(z, 'bezug'), ein = verbrauchVon(z, 'einspeisung'), nurEin = !z.zaehlwerke.some(w => w.richtung === 'bezug'), liste = nurEin ? ein : bezug, a = R.durchschnitt(liste, tage);
+  const staende = z.zaehlwerke.map(w => ({ w, s: w.staende.at(-1) })).filter(x => x.s), letzter = staende.map(x => x.s.datum).sort().at(-1), e = nurEin ? {} : R.durchschnitt(ein, tage);
+  const bis = [a.bis, e.bis].filter(Boolean).sort().at(-1), ende = bis && R.alsDatum(R.tagNr(bis) - 1), g = a.gegen, p = g && Math.round((a.proTag / g.proTag - 1) * 100), womit = g && (g.art === 'vorjahr' ? 'im Vorjahr' : `in den ${a.tage} Tagen davor`);
+  a.gestern = R.gestern(liste, heute()); e.gestern = nurEin ? undefined : R.gestern(ein, heute());
   return { z, a, e, nurEin, staende, letzter, da: a.proTag !== undefined, m: ende ? R.letzteMonate(liste, ende) : [], x: !nurEin && ein.length ? R.letzteMonate(ein, ende) : null,
-    vergleich: um(a.davor, `wie ${ab}`, `als ${ab}`), vorjahr: um(a.vorjahr, 'wie im Vorjahr', 'als im Vorjahr'), knapp: um(a.vorjahr, 'wie im Vorjahr', 'als im Vorjahr') || (a.davor > 0 ? um(a.davor, `gleich seit ${datum(a.von).slice(0, 6)}`, `seit ${datum(a.von).slice(0, 6)}`) : '') };
+    vergleich: !g ? '' : p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als ${womit}` : `so viel wie ${womit}`,
+    gestern: [a.gestern !== undefined && `Gestern ${tagwert(a.gestern)} ${z.einheit}`, e.gestern !== undefined && `eingespeist ${tagwert(e.gestern)} ${z.einheit}`].filter(Boolean).join(', ') };
 }
-/** Auf welche Tage sich ein Wert pro Tag bezieht, immer von Ablesung zu Ablesung */
-const spanne = a => `${datum(a.von).slice(0, a.von.slice(0, 4) === a.bis.slice(0, 4) ? 6 : 10)} bis ${datum(a.bis)}`;
-const jahrestipp = l => `Verbrauch pro Tag vom ${datum(l.a.vorjahrVon)} bis ${datum(l.a.vorjahrBis)}: ${tagwert(l.a.vorjahr)} ${l.z.einheit}`;
+/** Auf welche Tage sich ein Wert pro Tag bezieht. Liegt die letzte Ablesung zurück, steht ihr Datum dabei. */
+function spanne(a, ohne = false) {
+  const alt = R.tagNr(heute()) - R.tagNr(a.bis) > 1;
+  if (!a.wunsch) return alt ? `Ø ${datum(a.von)} bis ${datum(a.bis)}` : `Ø seit ${datum(a.von)}`;
+  return (alt ? `Ø ${a.tage === 1 ? '1 Tag' : dauer(a)} bis ${datum(a.bis)}` : a.tage === 1 ? 'Ø letzter Tag' : `Ø letzte ${dauer(a)}`) + (a.grob && !ohne ? ', geschätzt' : '');
+}
+const spannentipp = l => `Vom ${datum(l.a.von)} bis ${datum(l.a.bis)}${l.a.grob ? '. Zwischen den Ablesungen liegt viel Zeit, der Verbrauch ist gleichmäßig verteilt.' : ''}`;
+const vergleichstipp = l => `Verbrauch pro Tag vom ${datum(l.a.gegen.von)} bis ${datum(l.a.gegen.bis)}: ${tagwert(l.a.gegen.proTag)} ${l.z.einheit}`;
 const summe = m => m.reduce((s, x) => s + x.menge, 0);
 const farbe = l => l.nurEin ? 'einspeisung' : l.z.art;
 
@@ -68,7 +78,7 @@ function verweis(l, klasse, ...teile) {
   const zu = k.zu.includes(l.z.id), b = symbolknopf(zu ? 'zu' : 'auf', `${l.z.name} ${zu ? 'ausklappen' : 'einklappen'}`, () => k.stellen(l.z.id, !zu), 'klappe');
   b.ariaExpanded = String(!zu);
   return el('div', { className: 'klappbar' + (zu ? ' eingeklappt' : '') }, el('a', { className: `karte ${zu ? 'kurzkarte' : klasse}${still}`, href }, ...zu ? [el('span', { className: `kreis ${l.z.art}` }, symbol(l.z.art)), el('div', {}, el('b', { textContent: l.z.name }),
-    el('div', { className: 'klein leise', textContent: !l.da ? fehlt(l) : spanne(l.a) }), l.da && l.knapp && el('div', { className: 'klein leise', textContent: l.knapp })), l.da && el('div', { className: 'kurzwert' }, tagwert(l.a.proTag), el('small', { textContent: `${l.z.einheit} pro Tag` }))] : teile), b);
+    el('div', { className: 'klein leise', textContent: !l.da ? fehlt(l) : spanne(l.a) }), l.vergleich && el('div', { className: 'klein leise', textContent: l.vergleich })), l.da && el('div', { className: 'kurzwert' }, tagwert(l.a.proTag), el('small', { textContent: `${l.z.einheit} pro Tag` }))] : teile), b);
 }
 /** So viele Spalten, wie gut lesbar nebeneinander passen. Liefert das Gitter und die Breite einer Karte. */
 function gitter(anzahl, platz, kleinste = 300) {
@@ -81,7 +91,7 @@ function gitter(anzahl, platz, kleinste = 300) {
 
 function farbkarten(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
-  g.append(...liste.map(l => verweis(l, 'farbkarte', el('div', { className: `oben ${l.z.art}` }, symbol(l.z.art), kopf(l), l.da ? [el('div', { className: 'gross' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), el('div', { className: 'klein', textContent: spanne(l.a) }), el('div', { className: 'chips' }, l.vergleich && el('span', { className: 'chip', textContent: l.vergleich }), l.vorjahr && el('span', { className: 'chip', 'data-tipp': jahrestipp(l), textContent: l.vorjahr }), l.nurEin && el('span', { className: 'chip', textContent: 'Einspeisung' }))]
+  g.append(...liste.map(l => verweis(l, 'farbkarte', el('div', { className: `oben ${l.z.art}` }, symbol(l.z.art), kopf(l), l.da ? [el('div', { className: 'gross' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), el('div', { className: 'klein', 'data-tipp': spannentipp(l), textContent: spanne(l.a) }), el('div', { className: 'chips' }, l.vergleich && el('span', { className: 'chip', 'data-tipp': vergleichstipp(l), textContent: l.vergleich }), l.gestern && el('span', { className: 'chip', textContent: l.gestern }), l.nurEin && el('span', { className: 'chip', textContent: 'Einspeisung' }))]
     : el('p', { textContent: fehlt(l) })), el('div', { className: 'unten12' }, l.da && [el('b', { className: 'klein', textContent: 'Letzte 12 Monate' }), legende(l, l.nurEin ? 'Einspeisung' : 'Verbrauch'), bild(saeulen(l, W, Math.max(130, Math.min(250, W * .45))))], fusszeile(l)))));
   return g;
 }
@@ -89,7 +99,7 @@ function farbkarten(liste, platz, n) {
 // ---------------------------------------------------------------- 2 Zählwerk
 
 function uhr(l) {
-  const tage = l.m.filter(m => m.tage > 4).map(m => m.menge / m.tage), st = stufen(Math.max(l.a.proTag, l.a.davor ?? 0, ...tage)), max = st.at(-1), R0 = 104, X = 150, Y = 132;
+  const tage = l.m.filter(m => m.tage > 4).map(m => m.menge / m.tage), st = stufen(Math.max(l.a.proTag, l.a.gegen?.proTag ?? 0, ...tage)), max = st.at(-1), R0 = 104, X = 150, Y = 132;
   const winkel = w => -210 + 240 * Math.min(1, Math.max(0, w / max)), pt = (w, r) => { const a = winkel(w) * Math.PI / 180; return [X + r * Math.cos(a), Y + r * Math.sin(a)].map(n => +n.toFixed(2)); };
   const bogen = (b, f) => `<path d="M${pt(0, R0)}A${R0} ${R0} 0 ${winkel(b) + 210 > 180 ? 1 : 0} 1 ${pt(b, R0)}" fill="none" stroke="${f}" stroke-width="13" stroke-linecap="round"/>`, a = (winkel(l.a.proTag) + 90) * Math.PI / 180, q = [Math.cos(a) * 5, Math.sin(a) * 5];
   let t = '';
@@ -97,7 +107,7 @@ function uhr(l) {
     const w = max * i / (st.length - 1) / 2, c = pt(w, 65);
     t += `<path d="M${pt(w, 90)}L${pt(w, i % 2 ? 84 : 79)}" stroke="${ld('#7d8993', '#8695a0')}" stroke-width="${i % 2 ? 1.2 : 2}"/>${i % 2 ? '' : `<text class="ax" text-anchor="middle" x="${c[0]}" y="${c[1] + 4}">${zahl(w, 3, 0)}</text>`}`;
   }
-  return `<svg class="uhr" viewBox="20 18 260 206" role="img" aria-label="${esc(`${tagwert(l.a.proTag)} ${l.z.einheit} pro Tag, Skala bis ${zahl(max, 3, 0)}`)}">${bogen(max, `color-mix(in srgb,var(--${farbe(l)}) 20%,var(--karte))`)}${l.a.proTag > 0 ? bogen(l.a.proTag, `var(--${farbe(l)})`) : ''}${t}${l.a.davor > 0 ? `<path d="M${pt(l.a.davor, 97)}L${pt(l.a.davor, 113)}" stroke="${TEXT}" stroke-width="3"/>` : ''}
+  return `<svg class="uhr" viewBox="20 18 260 206" role="img" aria-label="${esc(`${tagwert(l.a.proTag)} ${l.z.einheit} pro Tag, Skala bis ${zahl(max, 3, 0)}`)}">${bogen(max, `color-mix(in srgb,var(--${farbe(l)}) 20%,var(--karte))`)}${l.a.proTag > 0 ? bogen(l.a.proTag, `var(--${farbe(l)})`) : ''}${t}${l.a.gegen ? `<path d="M${pt(l.a.gegen.proTag, 97)}L${pt(l.a.gegen.proTag, 113)}" stroke="${TEXT}" stroke-width="3"/>` : ''}
 <path d="M${X + q[0]} ${Y + q[1]}L${pt(l.a.proTag, 82)}L${X - q[0]} ${Y - q[1]}Z" fill="${TEXT}"/><circle cx="${X}" cy="${Y}" r="9" fill="${TEXT}"/><circle cx="${X}" cy="${Y}" r="3" fill="${KARTE}"/>
 <text x="${X}" y="181" text-anchor="middle" font-size="31" font-weight="700" fill="${TEXT}">${tagwert(l.a.proTag)}</text><text x="${X}" y="200" text-anchor="middle" font-size="14" fill="${LEISE}">${esc(l.z.einheit)} pro Tag</text><text x="${X}" y="219" text-anchor="middle" font-size="13" fill="${LEISE}">${spanne(l.a)}</text></svg>`;
 }
@@ -107,7 +117,7 @@ function rolle({ w, s }, l) {
 }
 function zaehlwerk(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
-  g.append(...liste.map(l => { const k = verweis(l, 'werkkarte', kopf(l), l.da ? [bild(uhr(l)), el('div', { className: 'klein mitte' }, l.vergleich, l.a.davor > 0 && el('span', { className: 'leise', textContent: ' (Strich am Bogen)' })), l.vorjahr && el('div', { className: 'klein mitte', 'data-tipp': jahrestipp(l), textContent: l.vorjahr })] : el('p', { className: 'leise', textContent: fehlt(l) }),
+  g.append(...liste.map(l => { const k = verweis(l, 'werkkarte', kopf(l), l.da ? [bild(uhr(l)), l.vergleich && el('div', { className: 'klein mitte', 'data-tipp': vergleichstipp(l) }, l.vergleich, el('span', { className: 'leise', textContent: ' (Strich am Bogen)' })), l.gestern && el('div', { className: 'klein mitte', textContent: l.gestern })] : el('p', { className: 'leise', textContent: fehlt(l) }),
     l.staende.length > 0 && el('div', { className: 'werke' }, l.staende.map(x => rolle(x, l))), el('div', { className: 'unten12' }, l.da && [legende(l, l.nurEin ? '12 Monate Einspeisung:' : '12 Monate:'), bild(saeulen(l, W, Math.max(96, Math.min(190, W * .3))))], fusszeile(l))); (k.querySelector?.('.werkkarte') ?? k).style.setProperty('--f', `var(--${farbe(l)})`); return k; }));
   return g;
 }
@@ -116,18 +126,19 @@ function zaehlwerk(liste, platz, n) {
 
 const kurz = t => t.length > 20 ? t.slice(0, 19) + '…' : t;
 /** Was im Kasten einer Leitung steht. Mehrere Zähler einer Art werden zusammengezählt. */
-function leitung(liste, art, richtung) {
-  const ein = richtung === 'einspeisung', mit = liste.filter(l => l.z.aktiv && !l.haupt?.aktiv && l.z.art === art && l.z.zaehlwerke.some(w => w.richtung === richtung));
+function leitung(liste, art, richtung, unter = false) {
+  const ein = richtung === 'einspeisung', mit = liste.filter(l => l.z.aktiv && !l.haupt?.aktiv === !unter && l.z.art === art && l.z.zaehlwerke.some(w => w.richtung === richtung));
   if (!mit.length) return null;
   const von = l => ein && !l.nurEin ? l.e : l.a, rate = l => von(l).proTag, bekannt = mit.filter(l => rate(l) !== undefined), l = mit[0], einer = mit.length === 1, gleich = new Set(mit.map(x => x.z.einheit)).size === 1;
-  const name = einer ? kurz(l.z.name) : ARTNAME[art], zusatz = ein ? ', Einspeisung' : mit.some(x => x.x) ? ', Bezug' : '';
-  return { ein, art, name: name + zusatz, wert: bekannt.length && gleich ? tagwert(bekannt.reduce((s, x) => s + rate(x), 0)) : null, einheit: l.z.einheit, ziel: einer ? l.z.id : null,
-    spanne: !bekannt.length || !gleich ? '' : new Set(bekannt.map(x => spanne(von(x)))).size === 1 ? spanne(von(bekannt[0])) : 'je seit der vorletzten Ablesung',
-    dazu: !bekannt.length ? 'Noch kein Verbrauch bekannt' : einer ? ein ? 'vom Dach ins Netz' : l.knapp : bekannt.length < mit.length ? `${bekannt.length} von ${mit.length} Zählern` : `${mit.length} Zähler zusammen` };
+  const name = einer ? kurz(l.z.name) : unter ? `Gießwasser, ${mit.length} Zähler` : ARTNAME[art], zusatz = ein ? ', Einspeisung' : mit.some(x => x.x) ? ', Bezug' : '';
+  return { ein, art, rate: bekannt.reduce((s, x) => s + rate(x), 0), name: name + zusatz, wert: bekannt.length && gleich ? tagwert(bekannt.reduce((s, x) => s + rate(x), 0)) : null, einheit: l.z.einheit, ziel: einer ? l.z.id : null,
+    spanne: !bekannt.length || !gleich ? '' : new Set(bekannt.map(x => spanne(von(x), true))).size === 1 ? spanne(von(bekannt[0]), true) : 'Ø je bis zur letzten Ablesung',
+    gestern: gleich && bekannt.length === mit.length && mit.every(x => von(x).gestern !== undefined) ? `Gestern ${tagwert(mit.reduce((s, x) => s + von(x).gestern, 0))} ${l.z.einheit}` : '',
+    dazu: unter && bekannt.length ? new Set(mit.map(x => x.haupt.id)).size > 1 ? 'in den Hauptzählern enthalten' : `in ${kurz(l.haupt.name)} enthalten` : !bekannt.length ? 'Noch kein Verbrauch bekannt' : einer ? von(l).grob ? 'geschätzt, selten abgelesen' : ein ? 'vom Dach ins Netz' : l.vergleich : bekannt.length < mit.length ? `${bekannt.length} von ${mit.length} Zählern` : `${mit.length} Zähler zusammen` };
 }
 
 function szene(liste, hoch, schmal, art) {
-  const gas = leitung(liste, 'gas', 'bezug'), wasser = leitung(liste, 'wasser', 'bezug'), strom = leitung(liste, 'strom', 'bezug'), ein = leitung(liste, 'strom', 'einspeisung'), monat = +heute().slice(5, 7), zeit = ['winter', 'fruehling', 'sommer', 'herbst'][Math.floor(monat % 12 / 3)], winter = zeit === 'winter', oy = hoch ? -165 : 0, H = 420 - oy;
+  const gas = leitung(liste, 'gas', 'bezug'), wasser = leitung(liste, 'wasser', 'bezug'), strom = leitung(liste, 'strom', 'bezug'), ein = leitung(liste, 'strom', 'einspeisung'), giess = art === 'haus' && wasser ? leitung(liste, 'wasser', 'bezug', true) : null, monat = +heute().slice(5, 7), zeit = ['winter', 'fruehling', 'sommer', 'herbst'][Math.floor(monat % 12 / 3)], winter = zeit === 'winter', oy = hoch ? -165 : 0, H = 420 - oy;
   const wand = ld('#8d9aa5', '#6d7c88'), weiss = ld('#fff', '#dce6ee'), dunkel = ld('#3e4a54', '#77858f'), gegenstand = ld('#fff', '#d3dce3');
   let rnd = 7, punkte = '';
   const r = () => (rnd = rnd * 16807 % 2147483647) / 2147483647;
@@ -143,26 +154,30 @@ function szene(liste, hoch, schmal, art) {
   };
   const blumen = zeit === 'fruehling' ? [30, 132, 168, 214, 246, 318, 690, 760, 905, 960].map((x, i) => `<path d="M${x} 288v-8" stroke="${ld('#4b8a45', '#3c6a42')}" stroke-width="1.800"/><circle cx="${x}" cy="${279 - i % 3}" r="3.400" fill="${[ld('#f6c945', '#c9a23a'), ld('#e8638c', '#b04d6c'), ld('#fff', '#d5dce2')][i % 3]}"/>`).join('') : '';
   const wiese = { winter: [['#cfe0ef', '#2c4560'], ['#f3f8fc', '#48627b'], ['#fff', '#9db2c5']], fruehling: [['#c5e3ae', '#24483b'], ['#abd88f', '#2f5b45'], ['#8cc76f', '#3d7350']], sommer: [['#b9d8b0', '#22423a'], ['#9ecb8f', '#2b5243'], ['#7fb86d', '#386a4c']], herbst: [['#dccf9f', '#3d4034'], ['#cdbd7e', '#4b4a36'], ['#b3a75c', '#5b5a3a']] }[zeit].map(f => ld(...f));
-  const kasten = (x, y, w, k) => { if (!k || schmal) return ''; const f = k.ein ? 'einspeisung' : k.art, inhalt = `<rect width="${w}" height="90" rx="14" fill="${KARTE}" stroke="${ld('#c9d6e2', '#3a464f')}"/><rect x="12" y="24" width="42" height="42" rx="12" fill="var(--${f}-hell)"/><svg x="20" y="32" width="26" height="26" viewBox="0 0 24 24"><path fill="none" stroke="var(--${f}-tief)" stroke-width="2" d="${PFADE[k.art]}"/></svg><text x="66" y="25" font-size="13" fill="${LEISE}">${esc(k.name)}</text><text x="66" y="47" font-size="21" font-weight="700" fill="${TEXT}">${k.wert ?? '–'}${k.wert === null ? '' : `<tspan font-size="13" font-weight="400" fill="${LEISE}"> ${esc(k.einheit)} pro Tag</tspan>`}</text><text x="66" y="64" font-size="12" fill="${LEISE}">${esc(k.spanne || k.dazu)}</text>${k.spanne ? `<text x="66" y="80" font-size="12" fill="${LEISE}">${esc(k.dazu)}</text>` : ''}`; return k.ziel === null ? `<g transform="translate(${x} ${y})">${inhalt}</g>` : `<a href="#zaehler/${k.ziel}" class="kasten" transform="translate(${x} ${y})">${inhalt}</a>`; };
+  const kasten = (x, y, w, k) => { if (!k || schmal) return ''; const f = k.ein ? 'einspeisung' : k.art, zeilen = [k.spanne, k.dazu, k.gestern].filter(Boolean), h = zeilen.length > 2 ? 106 : 90; if (y === 204) y += 90 - h; const inhalt = `<rect width="${w}" height="${h}" rx="14" fill="${KARTE}" stroke="${ld('#c9d6e2', '#3a464f')}"/><rect x="12" y="24" width="42" height="42" rx="12" fill="var(--${f}-hell)"/><svg x="20" y="32" width="26" height="26" viewBox="0 0 24 24"><path fill="none" stroke="var(--${f}-tief)" stroke-width="2" d="${PFADE[k.art]}"/></svg><text x="66" y="25" font-size="13" fill="${LEISE}">${esc(k.name)}</text><text x="66" y="47" font-size="21" font-weight="700" fill="${TEXT}">${k.wert ?? '–'}${k.wert === null ? '' : `<tspan font-size="13" font-weight="400" fill="${LEISE}"> ${esc(k.einheit)} pro Tag</tspan>`}</text>${zeilen.map((t, i) => `<text x="66" y="${64 + 16 * i}" font-size="12" fill="${LEISE}">${esc(t)}</text>`).join('')}`; return k.ziel === null ? `<g transform="translate(${x} ${y})">${inhalt}</g>` : `<a href="#zaehler/${k.ziel}" class="kasten" transform="translate(${x} ${y})">${inhalt}</a>`; };
   const rohr = (d, c) => `<path d="${d}" fill="none" stroke="${ld('#fff', '#0f1a24')}" stroke-width="10"/><path d="${d}" fill="none" stroke="var(--${c})" stroke-width="6"/>`, pfeil = (x, y, w, c) => `<g transform="translate(${x} ${y}) rotate(${w})"><circle r="10" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M-3-5 3 0-3 5" fill="none" stroke="#fff" stroke-width="2.500"/></g>`;
   const gestirn = [190, hoch ? -60 : 64, hoch ? 40 : 30];
   const schnee = (d, b = 7) => winter ? `<path d="${d}" stroke="${weiss}" stroke-width="${b}" fill="none" stroke-linecap="round"/>` : '', solar = (x, y, w) => ein ? `<g transform="translate(${x} ${y}) rotate(${w})">${[0, 1, 2].map(i => `<rect x="${10 + i * 50}" y="-17" width="46" height="13" rx="2" fill="#1d4f91" stroke="#dbe8f5" stroke-width="1.500"/><path d="M${25 + i * 50}-17v13M${41 + i * 50}-17v13" stroke="#8fb4de" stroke-width="1"/>`).join('')}</g>` : '';
   const mast = strom || ein ? `<path d="M846 284V112M822 130h48M828 146h36" stroke="${ld('#6b5343', '#86705f')}" stroke-width="7"/><path d="M846 128Q930 150 1016 132M846 144Q930 166 1016 148" fill="none" stroke="${ld('#54636f', '#8b99a4')}" stroke-width="2"/>` : '';
   /** Leitungen samt Pfeilen. Je Leitung: Weg, Pfeil [x, y, Winkel], Pfeil im schmalen Bild */
   const netz = w => [['gas', gas, '#d9540f'], ['wasser', wasser, '#1a66c0'], ['strom', strom, '#9a6400'], ['einspeisung', ein, '#12875a']].map(([f, da, c]) => da ? rohr(w[f][0], f) + pfeil(...(schmal && w[f][2] || w[f][1]), c) : '').join('');
-  const erde = `<rect y="291" width="1016" height="129" fill="url(#erde)"/>`, boden = `${art === 'garten' ? '' : erde}<path d="M0 278Q250 268 508 280T1016 276V${art === 'garten' ? 420 : 297}H0Z" fill="${wiese[2]}"/>${winter ? '' : laubbaum(84, 284, 1.55)}`;
+  const kanne = ld('#3f8f6b', '#2f7a5a');
+  const abzweig = !giess ? '' : `${rohr('M615 297H366V246H346', 'wasser')}<circle cx="615" cy="297" r="8" fill="var(--wasser)" stroke="#fff" stroke-width="2"/>${pfeil(540, 297, 180, '#1a66c0')}
+<path d="M352 246H334v9" fill="none" stroke="${dunkel}" stroke-width="7" stroke-linejoin="round"/><path d="M341 243v-8M334 234h14" stroke="#1a66c0" stroke-width="4" stroke-linecap="round"/>${giess.rate > 0 ? '<path d="M334 257v10" stroke="var(--wasser)" stroke-width="3" stroke-dasharray="4 2.500"/>' : ''}
+<path d="M345 267q-4-9-13-3" fill="none" stroke="${kanne}" stroke-width="3"/><path d="M322 266h24l-2 19h-20z" fill="${kanne}"/><path d="M324 280 313 267M309 270l7-6" stroke="${kanne}" stroke-width="3.500" stroke-linecap="round"/><path d="M322 267h24" stroke="${dunkel}" stroke-width="2"/>`;
+  const erde = `<rect y="291" width="1016" height="129" fill="url(#erde)"/>`, boden = `${art === 'garten' ? '' : erde}<path d="M0 278Q250 268 508 280T1016 276V${art === 'garten' ? 420 : 297}H0Z" fill="${wiese[2]}"/>${winter ? '' : (giess && !schmal ? laubbaum(84, 238, 1.3) : laubbaum(84, 284, 1.55))}`;
   const fenster = (x, y, b, h, hell) => `<rect x="${x}" y="${y}" width="${b}" height="${h}" rx="3" fill="${hell ? ld('#bcdcf3', '#ffd98a') : ld('#bcdcf3', '#1b3048')}" stroke="${wand}" stroke-width="3"/><path d="M${x + b / 2} ${y}v${h}M${x} ${y + h / 2}h${b}" stroke="${wand}"/>`;
   const zimmer = `<rect x="376" y="184" width="44" height="46" rx="3" fill="${ld('#bcdcf3', '#1b3048')}" stroke="${wand}" stroke-width="3"/><path d="M398 184v46M376 207h44" stroke="${wand}"/><path d="M460 166v16" stroke="${dunkel}"/><path d="M446 194q14-24 28 0z" fill="#f2a600"/><path d="M446 195 424 282H496L474 195Z" fill="#ffe08a" opacity=".38"/><path d="M424 252q0-10 10-10h40q10 0 10 10v22h-60z" fill="#0e7490"/><rect x="418" y="258" width="72" height="18" rx="6" fill="#11859f"/><path d="M426 276v7M482 276v7" stroke="${dunkel}" stroke-width="4"/><path d="M520 248h86v12q0 18-18 18h-50q-18 0-18-18z" fill="${gegenstand}" stroke="${wand}" stroke-width="3"/><path d="M594 248v-46q0-8-8-8h-12" fill="none" stroke="${wand}" stroke-width="4"/><path d="M563 194h22l-4 8h-14z" fill="${wand}"/><path d="M568 208l-3 30M574 208v30M580 208l3 30" stroke="var(--wasser)" stroke-width="2.500" stroke-dasharray="6 5"/>`;
   const kessel = `<rect x="404" y="304" width="62" height="74" rx="7" fill="${gegenstand}" stroke="${wand}" stroke-width="3"/><circle cx="435" cy="322" r="6" fill="${ld('#dfe4e8', '#9fb0bc')}"/><svg x="417" y="334" width="36" height="36" viewBox="0 0 24 24"><path fill="#f47230" d="${PFADE.gas}"/></svg>`;
   const BAU = {
-    haus: () => `<rect x="352" y="284" width="290" height="112" fill="${ld('#e9eef2', '#2a343c')}" stroke="${wand}" stroke-width="5"/><rect x="352" y="160" width="290" height="126" fill="${ld('#fdfaf5', '#3d3a33')}"/><path d="M352 160v126M642 160v126" stroke="${wand}" stroke-width="5"/><path d="M349 285H645" stroke="${wand}" stroke-width="6"/><path d="M590 66h26v60h-26z" fill="${ld('#a9523c', '#7f402f')}"/>${winter ? `<path d="M586 62h34v9h-34z" fill="${weiss}"/>` : ''}<path d="M326 166 497 48 668 166Z" fill="${ld('#54636f', '#36424c')}"/><path d="M326 166 497 48 668 166" fill="none" stroke="${dunkel}" stroke-width="7"/>${winter ? `<path d="M497 46 668 164" stroke="${weiss}" stroke-width="7"/>` : ''}${solar(345, 145, -34.6).replace('"><rect', ' translate(0 6)"><rect')}<path d="M497 166v118" stroke="${ld('#cdd5db', '#56636d')}" stroke-width="4"/>${zimmer}${kessel}${mast}${netz({ gas: ['M0 350H404', [330, 350, 0], [340, 350, 0]], wasser: ['M1016 350H615V248', [690, 350, 180]], strom: ['M824 146Q735 206 642 200', [735, 192, 168], [690, 199, 168]], einspeisung: ['M610 124Q730 150 824 128', [735, 140, 2], [690, 137, 2]] })}`,
+    haus: () => `<rect x="352" y="284" width="290" height="112" fill="${ld('#e9eef2', '#2a343c')}" stroke="${wand}" stroke-width="5"/><rect x="352" y="160" width="290" height="126" fill="${ld('#fdfaf5', '#3d3a33')}"/><path d="M352 160v126M642 160v126" stroke="${wand}" stroke-width="5"/><path d="M349 285H645" stroke="${wand}" stroke-width="6"/><path d="M590 66h26v60h-26z" fill="${ld('#a9523c', '#7f402f')}"/>${winter ? `<path d="M586 62h34v9h-34z" fill="${weiss}"/>` : ''}<path d="M326 166 497 48 668 166Z" fill="${ld('#54636f', '#36424c')}"/><path d="M326 166 497 48 668 166" fill="none" stroke="${dunkel}" stroke-width="7"/>${winter ? `<path d="M497 46 668 164" stroke="${weiss}" stroke-width="7"/>` : ''}${solar(345, 145, -34.6).replace('"><rect', ' translate(0 6)"><rect')}<path d="M497 166v118" stroke="${ld('#cdd5db', '#56636d')}" stroke-width="4"/>${zimmer}${kessel}${mast}${netz({ gas: ['M0 350H404', [330, 350, 0], [340, 350, 0]], wasser: ['M1016 350H615V248', [690, 350, 180]], strom: ['M824 146Q735 206 642 200', [694, 199, 168]], einspeisung: ['M610 124Q730 150 824 128', [735, 140, 2], [690, 137, 2]] })}${abzweig}`,
     // Mehrfamilienhaus, die eigene Wohnung liegt offen im ersten Stock
     wohnung: () => { const putz = ld('#e7d9c6', '#4a433a'); return `<rect x="342" y="284" width="310" height="112" fill="${ld('#e9eef2', '#2a343c')}" stroke="${wand}" stroke-width="5"/>${[0, 1, 2, 3].map(i => `<path d="M${400 + i * 46} 304h34v76h-34zM${408.5 + i * 46} 304v76M${417 + i * 46} 304v76M${425.5 + i * 46} 304v76" fill="none" stroke="${wand}" stroke-width="2" opacity=".7"/>`).join('')}
 <rect x="342" y="48" width="310" height="238" fill="${putz}"/><rect x="342" y="120" width="310" height="92" fill="${ld('#fdfaf5', '#3d3a33')}"/><path d="M342 46v240M652 46v240" stroke="${wand}" stroke-width="5"/><path d="M339 285H655" stroke="${wand}" stroke-width="6"/><path d="M342 120h310M342 213h310" stroke="${dunkel}" stroke-width="4"/>
 <rect x="332" y="38" width="330" height="11" rx="2" fill="${dunkel}"/>${schnee('M336 36H658')}${solar(420, 42, 0)}${[372, 426, 480, 534, 588].map((x, i) => fenster(x, 66, 36, 38, i === 1 || i === 4)).join('')}${[382, 428, 536, 604].map((x, i) => fenster(x, 232, 34, 34, i === 2)).join('')}
 <path d="M480 286v-52q0-5 5-5h26q5 0 5 5v52z" fill="#0e7490" stroke="${wand}" stroke-width="3"/><circle cx="508" cy="260" r="2.500" fill="#fff"/><path d="M472 228h52" stroke="${dunkel}" stroke-width="5"/>
 <g transform="translate(497 211) scale(.77) translate(-497 -284)">${zimmer}</g><path d="M618 210v-14M632 210h-28l3-14h22z" fill="${ld('#c8703f', '#94542f')}"/><path d="M618 198q-15-8-13-28 12 6 13 20 2-20 14-26 3 22-14 34z" fill="${ld('#4f9a55', '#3b7a4c')}"/>
-${gas ? `<rect x="351" y="134" width="32" height="44" rx="5" fill="${gegenstand}" stroke="${wand}" stroke-width="2.500"/><svg x="356" y="144" width="22" height="22" viewBox="0 0 24 24"><path fill="#f47230" d="${PFADE.gas}"/></svg>` : ''}${mast}${netz({ gas: ['M0 350H367V180', [300, 350, 0], [330, 350, 0]], wasser: ['M1016 350H588V184', [690, 350, 180]], strom: ['M824 146Q735 196 652 166', [737, 176, 176], [694, 176, 190]], einspeisung: ['M640 36Q735 150 824 128', [734, 116, 25], [690, 86, 42]] })}`; },
+${gas ? `<rect x="351" y="134" width="32" height="44" rx="5" fill="${gegenstand}" stroke="${wand}" stroke-width="2.500"/><svg x="356" y="144" width="22" height="22" viewBox="0 0 24 24"><path fill="#f47230" d="${PFADE.gas}"/></svg>` : ''}${mast}${netz({ gas: ['M0 350H367V180', [300, 350, 0], [330, 350, 0]], wasser: ['M1016 350H588V184', [690, 350, 180]], strom: ['M824 146Q735 196 652 166', [694, 176, 190]], einspeisung: ['M640 36Q735 150 824 128', [734, 116, 25], [690, 86, 42]] })}`; },
     // Laube mit Hochbeeten
     garten: () => {
       const holz = ld('#b98a5e', '#6f5239'), fuge = ld('#9c7048', '#573f2b'), gruen = [ld('#4f9a55', '#3b7a4c'), ld('#7fbf5f', '#55894c')], stiel = ld('#4b8a45', '#3c6a42');
@@ -184,29 +199,44 @@ ${gas ? `<rect x="351" y="134" width="32" height="44" rx="5" fill="${gegenstand}
 <path d="M394 194 506 116 618 194" fill="none" stroke="${ld('#8d3f33', '#64342c')}" stroke-width="13" stroke-linejoin="round"/>${schnee('M396 186 506 109 616 186', 8)}${solar(506, 112, 34.9).replaceAll('width="46"', 'width="38"').replaceAll('<rect x="110"', '<rect x="106"').replace('"><rect', ' scale(.82 1)"><rect')}<circle cx="506" cy="160" r="9" fill="${ld('#bcdcf3', '#ffd98a')}" stroke="${ld('#fbf7ef', '#a99f8f')}" stroke-width="3"/>
 <rect x="488" y="212" width="42" height="74" rx="2" fill="${ld('#2f7d6b', '#25594e')}" stroke="${ld('#fbf7ef', '#a99f8f')}" stroke-width="3"/><circle cx="522" cy="250" r="2.500" fill="#fff"/>${fenster(430, 212, 42, 36, true)}${fenster(546, 212, 38, 36, true)}<path d="M427 252h48v8h-48zM543 252h44v8h-44z" fill="${fuge}"/>${winter ? '' : [434, 444, 454, 466, 550, 561, 572, 581].map((x, i) => `<circle cx="${x}" cy="${249 - i % 2 * 2}" r="4.500" fill="${[ld('#e8638c', '#b04d6c'), ld('#fff', '#d5dce2'), ld('#f6c945', '#c9a23a')][i % 3]}"/>`).join('')}
 ${schirm}${gas ? '' : beet(104, 322, 150, 2) + beet(150, 384, 210, 4)}${beet(288, 322, 128, 0)}${beet(604, 322, 110, 1)}${wasser ? '' : beet(750, 322, 150, 3) + beet(660, 384, 210, 5)}
-${gas ? `<rect x="384" y="244" width="24" height="40" rx="7" fill="${ld('#d9540f', '#a8481a')}"/><path d="M391 244v-6h10v6" fill="none" stroke="${wand}" stroke-width="3"/>` : ''}${wasser ? `<path d="M628 300v-52h-14v8" fill="none" stroke="${wand}" stroke-width="6"/><path d="M622 240h12" stroke="#1a66c0" stroke-width="5"/>` : ''}${mast}${netz({ gas: ['M0 350H270V296H396V286', [290, 296, 0], [340, 296, 0]], wasser: ['M1016 350H730V300H628', [690, 300, 180]], strom: ['M824 146Q720 214 598 200', [718, 193, 166], [692, 198, 170]], einspeisung: ['M598 172Q720 90 824 128', [713, 120, -6], [690, 124, -12]] })}`;
+${gas ? `<rect x="384" y="244" width="24" height="40" rx="7" fill="${ld('#d9540f', '#a8481a')}"/><path d="M391 244v-6h10v6" fill="none" stroke="${wand}" stroke-width="3"/>` : ''}${wasser ? `<path d="M628 300v-52h-14v8" fill="none" stroke="${wand}" stroke-width="6"/><path d="M622 240h12" stroke="#1a66c0" stroke-width="5"/>` : ''}${mast}${netz({ gas: ['M0 350H270V296H396V286', [290, 296, 0], [340, 296, 0]], wasser: ['M1016 350H730V300H628', [690, 300, 180]], strom: ['M824 146Q720 214 598 200', [692, 198, 170]], einspeisung: ['M598 172Q720 90 824 128', [713, 120, -6], [690, 124, -12]] })}`;
     },
   };
-  return `<svg class="szene" viewBox="${schmal ? art === 'wohnung' ? '310 14 400 388' : '310 30 400 372' : `0 ${oy} 1016 ${H}`}" role="${schmal ? 'img' : 'group'}" aria-label="${{ haus: 'Haus', wohnung: 'Wohnung', garten: 'Gartenlaube' }[art]} mit den Leitungen deiner Zähler"><defs><linearGradient id="himmel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ld('#a9cdec', '#0e1b2e')}"/><stop offset=".75" stop-color="${ld('#e9f3fb', '#26405c')}"/></linearGradient><linearGradient id="erde" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ld('#c8b6a3', '#4b4037')}"/><stop offset="1" stop-color="${ld('#b39f8a', '#39302a')}"/></linearGradient></defs>
+  return `<svg class="szene" viewBox="${schmal ? art === 'wohnung' ? '310 14 400 388' : giess ? '304 30 400 372' : '310 30 400 372' : `0 ${oy} 1016 ${H}`}" role="${schmal ? 'img' : 'group'}" aria-label="${{ haus: 'Haus', wohnung: 'Wohnung', garten: 'Gartenlaube' }[art]} mit den Leitungen deiner Zähler"><defs><linearGradient id="himmel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ld('#a9cdec', '#0e1b2e')}"/><stop offset=".75" stop-color="${ld('#e9f3fb', '#26405c')}"/></linearGradient><linearGradient id="erde" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ld('#c8b6a3', '#4b4037')}"/><stop offset="1" stop-color="${ld('#b39f8a', '#39302a')}"/></linearGradient></defs>
 <rect y="${oy}" width="1016" height="${H}" fill="url(#himmel)"/><circle cx="${gestirn[0]}" cy="${gestirn[1]}" r="${gestirn[2] * 1.45}" fill="${ld('#fff6d8', '#e8eef5')}" opacity=".3"/><circle cx="${gestirn[0]}" cy="${gestirn[1]}" r="${gestirn[2]}" fill="${ld('#fff6d8', '#e8eef5')}"/>
-<path d="M0 232Q130 170 290 226T620 205T1016 220V300H0Z" fill="${wiese[0]}"/><path d="M0 262Q200 222 420 262T1016 250V310H0Z" fill="${wiese[1]}"/>${punkte}${winter ? baum(70, 282, 1.5) : ''}${baum(285, 284, 1.1)}
+<path d="M0 232Q130 170 290 226T620 205T1016 220V300H0Z" fill="${wiese[0]}"/><path d="M0 262Q200 222 420 262T1016 250V310H0Z" fill="${wiese[1]}"/>${punkte}${winter ? (giess && !schmal ? baum(84, 246, 1.35) : baum(70, 282, 1.5)) : ''}${giess ? baum(232, 240, .95) : baum(285, 284, 1.1)}
 ${boden}${blumen}
 ${BAU[art]()}
-${kasten(700, 14, 272, ein)}${kasten(722, 204, 272, strom)}${kasten(24, 308, 258, gas)}${kasten(722, 312, 272, wasser)}</svg>`;
+${kasten(700, 14, 272, ein)}${kasten(722, 204, 272, strom)}${giess && !schmal ? `<path d="M282 249H306" stroke="var(--wasser)" stroke-width="2.500" stroke-dasharray="2 6" stroke-linecap="round"/>` : ''}${kasten(24, 210, 258, giess)}${kasten(24, 308, 258, gas)}${kasten(722, 312, 272, wasser)}</svg>`;
 }
 
+const unterzaehler = (l, liste) => liste.filter(u => u.z.aktiv && u.haupt?.id === l.z.id && u.da && l.da && u.a.bis === l.a.bis && u.a.tage === l.a.tage);
+/** Wie viel vom Wasser auf die Zähler dahinter entfällt */
+function aufteilung(l, liste) {
+  const u = l.z.art === 'wasser' ? unterzaehler(l, liste) : [], teil = u.reduce((s, x) => s + x.a.proTag, 0);
+  // Fehlt einer, wäre der Rest zu hoch
+  if (!u.length || u.length < liste.filter(x => x.z.aktiv && x.haupt?.id === l.z.id).length || !(teil > 0) || teil > l.a.proTag) return null;
+  const rest = l.a.proTag - teil, stueck = (klasse, name, wert) => el('span', { className: 'klein ' + klasse }, `${name} `, el('b', { textContent: tagwert(wert) }));
+  const balken = el('div', { className: 'teilbalken' }, el('i', { className: 'rest' }), el('i', { className: 'teil' }));
+  balken.children[0].style.flexGrow = rest * 100; balken.children[1].style.flexGrow = teil * 100;
+  return el('div', { className: 'aufteilung' }, balken, el('div', { className: 'teilnamen' }, stueck('rest', 'Im Haus', rest), stueck('teil', u.length === 1 ? kurz(u[0].z.name) : 'Gießwasser', teil)));
+}
 function haus(liste, platz, n, art) {
+  // Im Haus steht ein nachgelagerter Wasserzähler direkt hinter seinem Hauptzähler
+  const dahinter = l => art === 'haus' && l.z.art === 'wasser' && l.haupt?.aktiv && liste.some(h => h.z.id === l.haupt.id && !h.haupt), alle = liste;
+  liste = alle.filter(l => !dahinter(l)).flatMap(l => [l, ...alle.filter(u => dahinter(u) && u.haupt.id === l.z.id)]);
   const hoch = platz >= 1400, schmal = platz < 640, [g, b] = hoch ? [el('div', { className: 'gitter' }), 420] : gitter(n, platz, 270), W = b - 38, H = hoch ? Math.min(300, Math.min(1500, platz - 438) * 585 / 1016 / liste.length - 165) : W * .4;
-  g.append(...liste.map(l => verweis(l, 'zeile', kopf(l), schmal && l.da && el('div', { className: 'wert' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), schmal && l.da && el('div', { className: 'klein leise', textContent: spanne(l.a) }), schmal && l.vergleich && el('div', { className: 'klein leise', textContent: [l.vergleich, l.vorjahr].filter(Boolean).join(', ') }), l.da ? [legende(l, '12 Monate:'), bild(linien(l, W, Math.max(92, hoch ? H : Math.min(175, H))))] : el('p', { className: 'klein leise', textContent: fehlt(l) }), fusszeile(l))));
+  g.append(...liste.map(l => verweis(l, 'zeile', kopf(l), schmal && l.da && el('div', { className: 'wert' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), schmal && l.da && el('div', { className: 'klein leise', textContent: spanne(l.a) }), schmal && l.vergleich && el('div', { className: 'klein leise', textContent: l.vergleich }), schmal && l.gestern && el('div', { className: 'klein leise', textContent: l.gestern }), art === 'haus' && aufteilung(l, liste), l.da ? [legende(l, '12 Monate:'), bild(linien(l, W, Math.max(92, hoch ? H : Math.min(175, H))))] : el('p', { className: 'klein leise', textContent: fehlt(l) }), fusszeile(l))));
+  if (schmal) liste.forEach((l, i) => dahinter(l) && g.children[i].classList.add('dahinter'));
   return el('div', { className: 'hausansicht' + (hoch ? ' hoch' : '') }, el('div', { className: 'karte szenenkarte' }, bild(szene(liste, hoch, schmal, art))), g);
 }
 
 // ---------------------------------------------------------------- Auswahl
 
-/** klappen = { zu: [Nummern], stellen(nummer, zu) }, nur am iPhone. platz: verfügbare Breite in Punkten. Stillgelegte Zähler stehen am Ende. Gehören die Zähler zu mehreren Immobilien, bekommt jede ihren Abschnitt. */
-export function uebersichtZeigen(art, zaehler, platz, immobilien = [], klappen = null) {
+/** klappen = { zu: [Nummern], stellen(nummer, zu) }, nur am iPhone. platz: verfügbare Breite in Punkten. Stillgelegte Zähler stehen am Ende. Gehören die Zähler zu mehreren Immobilien, bekommt jede ihren Abschnitt. tage: siehe ZEITRAEUME */
+export function uebersichtZeigen(art, zaehler, platz, immobilien = [], klappen = null, tage = 30) {
   platz = Math.max(260, platz);
-  const liste = [...zaehler].sort((a, b) => b.aktiv - a.aktiv).map(z => ({ ...lage(z), haupt: zaehler.find(h => h.id === z.haupt_id), klappen }));
+  const liste = [...zaehler].sort((a, b) => b.aktiv - a.aktiv).map(z => ({ ...lage(z, tage), haupt: zaehler.find(h => h.id === z.haupt_id), klappen }));
   const zeichnen = { zaehlwerk, haus }[art] ?? farbkarten, teile = immobilien.map(i => [i, liste.filter(l => l.z.immobilie_id === i.id)]).filter(t => t[1].length);
   if (teile.length < 2) return zeichnen(liste, platz, liste.length, teile[0]?.[0].art ?? 'haus');
   const n = Math.max(...teile.map(t => t[1].length));

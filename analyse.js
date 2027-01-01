@@ -86,11 +86,11 @@ export function gesamtbild({ zaehler, immobilien = [] }, jetzt = heute()) {
     if (!liste.length) continue;
     t.push(jahrestext(liste, nurEin ? 'Eingespeist' : 'Verbrauch', e));
     if (ein.length) t.push(jahrestext(ein, 'Eingespeist', e));
-    const a = R.zuletzt(liste), p = a.vorjahr > 0 ? prozent(a.proTag, a.vorjahr) : null;
-    t.push(`Zuletzt ${tagwert(a.proTag)} ${e} pro Tag${p === null ? '' : p ? `, ${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als in denselben Tagen des Vorjahrs` : ', so viel wie in denselben Tagen des Vorjahrs'}.`);
+    const a = R.durchschnitt(liste, 30), p = a.gegen?.art === 'vorjahr' ? prozent(a.proTag, a.gegen.proTag) : null;
+    if (a.tage > 1) t.push(`In den ${a.tage} Tagen bis ${datum(a.bis)} waren es ${tagwert(a.proTag)} ${e} pro Tag${p === null ? '' : p ? `, ${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als in denselben Tagen des Vorjahrs` : ', so viel wie in denselben Tagen des Vorjahrs'}.`);
     const m = R.letzteMonate(liste, R.alsDatum(liste.at(-1).bis - 1)).filter(x => x.tage === x.ganz).sort((x, y) => y.menge - x.menge);
     if (m.length >= 6 && m[0].menge > 1.2 * m.at(-1).menge) t.push(`Am meisten im ${monatsname(m[0])} mit ${menge(m[0].menge)} ${e}, am wenigsten im ${monatsname(m.at(-1))} mit ${menge(m.at(-1).menge)} ${e}.`);
-    const v = R.prognose(liste);
+    const v = R.prognose(liste, 12, R.pause(z));
     if (v && !v.grob) t.push(`In den nächsten 12 Monaten sind etwa ${menge(R.zeitraum(v.liste, v.liste[0].von, v.liste[0].von + 365).menge)} ${e} zu erwarten.`);
     if (haupt) t.push(`Ist in ${haupt.voll ?? haupt.name} schon enthalten.`);
     else if (!nurEin && z.tarife.length && !K.hindernis(z)) {

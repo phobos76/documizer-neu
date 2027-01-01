@@ -71,3 +71,8 @@ nav a i.zahlpunkt{width:auto;min-width:20px;height:20px;padding:0 6px;border-rad
 .analyse{max-width:1100px}.analyse p{line-height:1.55}.analyse ul{margin:6px 0 14px;padding-left:22px}.analyse li{margin:4px 0;line-height:1.5}.befund{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--gitter)}.analyse h2+.befund{margin-top:12px}.befund .symbol{margin-top:1px;color:var(--leise)}.befund.achtung .symbol{color:var(--rot)}.befund.hinweis .symbol{color:light-dark(#a84b00,#ffad66)}.befund.gut .symbol{color:var(--gut)}
 .nurvorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
 .herkunft{display:flex;align-items:center;gap:4px}.herkunft .symbol{width:14px;height:14px;flex:none}
+.zeitwahl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px}
+
+.teilbalken{display:flex;gap:3px;height:10px}.teilbalken i{border-radius:3px;min-width:4px}.teilbalken .rest{background:var(--wasser)}.teilbalken .teil{background:repeating-linear-gradient(135deg,var(--wasser) 0 3px,var(--wasser-hell) 3px 6px)}
+.teilnamen{display:flex;justify-content:space-between;gap:10px;margin-top:4px}.aufteilung{margin:4px 0}
+.gitter>.dahinter{margin-left:26px;position:relative}.gitter>.dahinter:before{content:"";position:absolute;left:-16px;top:-18px;width:16px;height:54px;border:solid var(--wasser);border-width:0 0 3px 3px;border-bottom-left-radius:12px}

@@ -181,7 +181,7 @@ export function verbrauch(z, a, neu) {
   const geld = ['bezug', 'einspeisung'].map(r => ({ name: r === 'bezug' ? 'Kosten' : 'Vergütung', richtung: r, roh: K.verbrauchVon(z, r) })).filter(r => K.inEuro(r.roh, z, r.richtung).length);
   if (geld.length) masse.push(['euro', '€']);
   const mass = masse.some(m => m[0] === a.mass) ? a.mass : 'menge', alle = mass === 'euro' ? geld : reihen(z).map(r => ({ ...r, roh: r.liste })), r = alle[a.reihe] ?? alle[0], einheit = masse.find(m => m[0] === mass)[1];
-  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
+  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh, 12, R.pause(z)) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
   if (!ist.length) teil.append(el('div', { className: 'kopf' }, el('h2', { textContent: r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch' }), schalter(r.richtung === 'einspeisung')), el('p', { className: 'leise', textContent: 'Für die Auswertung braucht es mindestens zwei Ablesungen.' }));
   else {
     const bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = (mass === 'euro' ? r.name : r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch') + (a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`);
@@ -202,19 +202,27 @@ const ergebnisname = a => `${a.prognose ? 'Voraussichtl. ' : ''}${a.ergebnis < 0
 const lueckig = a => a.fehlt > 31;
 
 const jahresname = (z, j) => (z.abrechnung || '01-01') === '01-01' ? String(j) : `${j}/${String(j + 1).slice(2)}`;
+/** Woraus sich eine Erstattung ergibt: gezählte Menge, Gebühr und Zeitraum */
+function gezaehlt(e, einheit) {
+  const n = e.filter(x => x.tage > 0), gleich = f => n.every(x => x[f] === n[0][f]), m = n.reduce((s, x) => s + x.menge, 0);
+  if (!n.length) return '';
+  if (n.some(x => x.preisFehlt)) return `Für ${menge(m)} ${einheit} fehlt noch die damals gültige Abwassergebühr`;
+  return `${menge(m)} ${einheit}${n[0].satz && gleich('satz') ? ` mal ${zahl(n[0].satz, 4, 2)} €` : ''}${gleich('gezaehltVon') && gleich('gezaehltBis') ? `, gezählt vom ${datum(n[0].gezaehltVon)} bis ${datum(n[0].gezaehltBis)}` : ''}`;
+}
+
 /** Ein Abrechnungsjahr: Kosten, Prognose und Abschläge. tun() öffnet die Wahl des Beginns, am iPhone fehlt es. */
 export function abrechnung(z, a, neu, tun, alle = []) {
   const jahre = K.abrechnungsjahre(z);
   if (!jahre.length) return null;
   if (!jahre.includes(a.abrechnung)) a.abrechnung = jahre[Math.min(1, jahre.length - 1)];
-  const r = K.abrechnung(z, heute(), a.abrechnung), e = K.dahinter(z, alle).map(u => K.erstattung(u, z, a.abrechnung)).filter(x => x.gebuehr), zurueck = e.reduce((s, x) => s + (x.ein?.betrag ?? x.erwartet), 0), da = e.length > 0 && e.every(x => x.ein?.betrag != null);
+  const r = K.abrechnung(z, heute(), a.abrechnung), e = K.dahinter(z, alle).map(u => K.erstattung(u, z, a.abrechnung)).filter(x => x?.gebuehr), zurueck = e.reduce((s, x) => s + (x.ein?.betrag ?? x.betrag), 0), da = e.length > 0 && e.every(x => x.ein?.betrag != null), mitErstattung = e.some(x => x.tage > 0 || x.ein?.betrag != null);
   return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Abrechnung' }), el('select', { ariaLabel: 'Abrechnungsjahr', onchange: e => { a.abrechnung = +e.target.value; neu(); } }, jahre.map(j => el('option', { value: j, textContent: jahresname(z, j), selected: j === a.abrechnung }))), tun && symbolknopf('stift', 'Beginn des Abrechnungsjahrs ändern', tun)),
     el('p', { className: 'klein leise', textContent: `${datum(r.von)} bis ${datum(r.bis)}` }),
     el('div', { className: 'kacheln' }, r.bekanntBis && r.prognose > 0 && kachel(`Kosten bis ${datum(r.bekanntBis)}`, euro(r.bisher)), kachel(r.prognose ? 'Erwartete Kosten im ganzen Jahr' : 'Kosten', euro(r.erwartet), `Verbrauch ${euro(r.arbeit)}, Grundpreis ${euro(r.grund)}`),
       r.termine > 0 && kachel('Abschläge und Zahlungen', euro(r.abschlaege), r.offen ? `davon ${euro(r.bezahlt)} bis heute fällig` : ''),
       r.termine > 0 && !lueckig(r) && kachel(ergebnisname(r), euro(Math.abs(r.ergebnis)), '', r.ergebnis < 0 ? 'minus' : 'plus'), r.verguetung !== null && kachel('Vergütung für Einspeisung', euro(r.verguetung), 'bisher, nicht eingerechnet'),
-      zurueck > 0 && [kachel('Erstattung Abwasser', euro(zurueck), da ? 'erhalten' : 'erwartet'), !lueckig(r) && kachel('Kosten nach Erstattung', euro(r.erwartet - zurueck))]),
-    zurueck > 0 && el('p', { className: 'klein leise', textContent: 'Die Erstattung kommt direkt auf dein Konto. Auf Nachzahlung oder Guthaben der Wasserrechnung wirkt sie sich nicht aus.' }),
+      mitErstattung && [kachel(da || e.every(x => x.fertig) ? 'Erstattung Abwasser' : 'Erstattung Abwasser bisher', euro(zurueck), da ? 'erhalten' : gezaehlt(e, z.einheit)), !lueckig(r) && !r.prognose && e.every(x => x.fertig || x.ein?.betrag != null) && kachel('Kosten nach Erstattung', euro(r.erwartet - zurueck))]),
+    mitErstattung && el('p', { className: 'klein leise', textContent: 'Die Erstattung kommt direkt auf dein Konto. Auf Nachzahlung oder Guthaben der Wasserrechnung wirkt sie sich nicht aus.' }),
     r.vorschlag !== null && r.termine > 0 && Math.abs(r.ergebnis) >= 12 && el('p', { textContent: `Mit ${euro(r.vorschlag)} je noch offenem Abschlag ginge die Rechnung auf.` }),
     r.fehlt > 0 && el('p', { className: lueckig(r) ? 'warnung' : 'klein leise', textContent: `Für ${r.fehlt === 1 ? 'einen Tag' : `${r.fehlt} Tage`} fehlen Ablesungen oder Preise.${lueckig(r) ? ' Die Kosten sind deshalb zu niedrig, Nachzahlung oder Guthaben lassen sich noch nicht berechnen.' : ''}` }),
     r.prognose > 0 && r.grob && el('p', { className: 'klein leise', textContent: GROB }));
@@ -229,10 +237,11 @@ export function nachgelagert(z, haupt, tun) {
   return [el('section', { className: 'karte' }, el('h2', { textContent: 'Erstattung der Abwassergebühr' }), dazu,
     !gebuehr && el('p', { className: 'warnung' }, 'Trage bei ', el('a', { href: `#zaehler/${haupt.id}`, textContent: haupt.name }), ' unter „Preise“ noch die Abwassergebühr ein, dann berechnet Meterizer die Erstattung.'),
     !liste.length ? el('p', { className: 'leise', textContent: 'Ab der zweiten Ablesung siehst du hier die Menge und die Erstattung je Jahr.' }) : el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Jahr' }), el('th', { className: 'zahl', textContent: `Menge in ${z.einheit}` }), el('th', { className: 'zahl', textContent: 'Berechnet' }), tun && el('th', { className: 'zahl', textContent: 'Erhalten' }), el('th', { textContent: 'Einreichung' }), tun && el('th', { ariaLabel: 'Ändern' }))),
-      el('tbody', {}, liste.map(r => el('tr', {}, el('td', { textContent: jahresname(haupt, r.jahr) }), el('td', { className: 'zahl', textContent: r.tage ? menge(r.menge) : '' }), el('td', { className: 'zahl', textContent: r.gebuehr && r.tage ? euro(r.betrag) : '' }), tun && el('td', { className: 'zahl', textContent: r.ein?.betrag != null ? euro(r.ein.betrag) : '' }),
+      el('tbody', {}, liste.map(r => el('tr', {}, el('td', { textContent: jahresname(haupt, r.jahr) }), el('td', { className: 'zahl', textContent: r.tage ? menge(r.menge) : '' }), el('td', { className: 'zahl', textContent: r.gebuehr && r.tage && !r.preisFehlt ? euro(r.betrag) : '' }), tun && el('td', { className: 'zahl', textContent: r.ein?.betrag != null ? euro(r.ein.betrag) : '' }),
         el('td', {}, einreichstand(r), r.ein && el('div', { className: 'klein leise', textContent: [!tun && r.ein.betrag != null && `${euro(r.ein.betrag)} erhalten`, `Stand ${zahl(r.ein.stand, z.zaehlwerke[0].nachkomma)} ${z.einheit}`, r.ein.notiz].filter(Boolean).join(', ') })),
         tun && el('td', { className: 'tun' }, r.ein ? [symbolknopf('stift', 'Ändern', () => tun.melden(r)), symbolknopf('tonne', 'Löschen', () => tun.loeschen(r.ein), 'gefahr')] : knopf('Einreichung eintragen', () => tun.melden(r))))))),
-    liste.some(r => r.gebuehr && !r.fertig) && el('p', { className: 'klein leise', textContent: `Für ${jahresname(haupt, liste.find(r => !r.fertig).jahr)} reicht die Menge bis zur letzten Ablesung. Im ganzen Jahr sind etwa ${euro(liste.find(r => !r.fertig).erwartet)} zu erwarten.` }))];
+    gebuehr && liste.some(r => r.preisFehlt) && el('p', { className: 'warnung' }, `Für ${liste.filter(r => r.preisFehlt).map(r => jahresname(haupt, r.jahr)).join(', ')} fehlt noch die Abwassergebühr. Trage bei `, el('a', { href: `#zaehler/${haupt.id}`, textContent: haupt.name }), ' den Preis ein, der damals galt.'),
+    liste.some(r => r.gebuehr && !r.fertig) && el('p', { className: 'klein leise', textContent: `Für ${jahresname(haupt, liste.find(r => !r.fertig).jahr)} zählt das Wasser bis zur letzten Ablesung. Mit jeder weiteren wächst der Betrag.` }))];
 }
 
 const jeEinheit = t => t.je === 'kWh' ? `${zahl(t.preis * 100, 4, 2)} ct/kWh` : `${zahl(t.preis, 4, 2)} €/${t.je}`;
@@ -269,7 +278,7 @@ export function kostenseite(zaehler, a, neu) {
       el('tbody', {}, zeilen.map(({ z, r }) => el('tr', {}, el('td', {}, el('span', { className: 'punkt', farbe: z.art }), el('a', { href: `#zaehler/${z.id}`, textContent: z.name }), el('div', { className: 'klein leise', textContent: `${z.wo ? z.wo + ', ' : ''}${datum(r.von)} bis ${datum(r.bis)}` })), el('td', { className: 'zahl', textContent: euro(r.erwartet) }), el('td', { className: 'zahl', textContent: r.termine ? euro(r.abschlaege) : '' }),
         el('td', { className: !r.termine || lueckig(r) ? 'leise' : r.ergebnis < 0 ? 'minus' : 'plus', textContent: lueckig(r) ? 'Es fehlen Ablesungen oder Preise' : !r.termine ? 'Keine Abschläge eingetragen' : `${euro(Math.abs(r.ergebnis))} ${r.ergebnis < 0 ? 'Nachzahlung' : 'Guthaben'}` })))))),
     hinweise, offen.length > 0 && el('section', { className: 'karte' }, el('h2', { textContent: 'Erstattung der Abwassergebühr' }), el('p', { className: 'klein leise', textContent: 'Sie kommt direkt auf dein Konto und ist oben nicht abgezogen.' }), el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Zähler' }), el('th', { textContent: 'Jahr' }), el('th', { className: 'zahl', textContent: 'Betrag' }), el('th', { textContent: 'Stand der Dinge' }))),
-      el('tbody', {}, offen.map(({ u, h, r }) => el('tr', {}, el('td', {}, el('span', { className: 'punkt', farbe: u.art }), el('a', { href: `#zaehler/${u.id}`, textContent: u.name })), el('td', { textContent: jahresname(h, r.jahr) }), el('td', { className: 'zahl', textContent: euro(r.ein?.betrag ?? r.betrag) }), el('td', {}, einreichstand(r)))))))].filter(Boolean);
+      el('tbody', {}, offen.map(({ u, h, r }) => el('tr', {}, el('td', {}, el('span', { className: 'punkt', farbe: u.art }), el('a', { href: `#zaehler/${u.id}`, textContent: u.name })), el('td', { textContent: jahresname(h, r.jahr) }), el('td', { className: 'zahl', textContent: r.ein?.betrag == null && r.preisFehlt ? 'Gebühr fehlt' : euro(r.ein?.betrag ?? r.betrag) }), el('td', {}, einreichstand(r)))))))].filter(Boolean);
 }
 
 /** tun(zählwerk, stand) liefert Knöpfe für die Zeile. Ohne tun lässt sich hier nichts ändern. */
