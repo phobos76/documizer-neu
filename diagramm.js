@@ -1,5 +1,5 @@
 // Säulen- und Liniendiagramm für Verbrauch und Kosten
-import { $, el, svg, menge, zahl } from './grund.js';
+import { $, el, svg, menge, zahl, datum, MONATE } from './grund.js';
 
 export function zeigen(ziel, oben, unten) {
   const t = $('tipp'), r = (ziel.querySelector?.('.saeule,.ort') ?? ziel).getBoundingClientRect();
@@ -67,6 +67,41 @@ export function diagramm(punkte, { einheit, farbe, titel, klein = false, breite 
       if (p.kurz) s.append(text(m, H - 8, p.kurz, schmal && punkte.length > 8 ? { style: 'font-size:10px' } : {}));
       if (i === spitze) s.append(text(Math.min(m, B - 22), y(hoch(p)) - 9, menge(hoch(p)), { class: 'oben' }));
     }
+    s.append(g);
+  });
+  return s;
+}
+
+/** Linie durch abgelesene Stände auf einer echten Zeitachse. reihen wie aus standreihen(), von und bis als Tage, auch unendlich. */
+export function verlauf(reihen, { von, bis, einheit, stellen, farbe, titel, breite }) {
+  const alle = reihen.flat(), a = Number.isFinite(von) ? von : Math.min(...alle.map(p => p.tag)), e = Number.isFinite(bis) ? bis : Math.max(...alle.map(p => p.tag)), dauer = Math.max(1, e - a);
+  // An den Rändern des Zeitraums auf der Linie abschneiden
+  const teile = reihen.map(r => r.flatMap((p, i) => {
+    const n = r[i + 1], auf = t => ({ tag: t, wert: p.wert + (n.wert - p.wert) * (t - p.tag) / (n.tag - p.tag) }), erg = p.tag >= a && (p.tag < e || p.tag === e && (i > 0 || bis === Infinity)) ? [p] : [];      // der 1. Januar gehört als Endpunkt noch zum Jahr davor
+    if (n && p.tag < a && n.tag > a) erg.push(auf(a));
+    if (n && p.tag < e && n.tag > e) erg.push(auf(e));
+    return erg;
+  })).filter(r => r.length), werte = teile.flat().map(p => p.wert), punkte = teile.flat().filter(p => p.datum);
+  const schmal = breite < 500, B = breite, H = schmal ? 230 : 290, links = schmal ? 58 : 72, rechts = 14, oben = 24, unten = 28, tief = Math.min(...werte), hoch = Math.max(...werte), schritt = stufen(hoch - tief || Math.max(1, hoch * .01))[1], min = Math.floor(tief / schritt + 1e-9) * schritt, max = Math.max(min + schritt, Math.ceil(hoch / schritt - 1e-9) * schritt);
+  const x = t => links + 6 + (t - a) / dauer * (B - links - rechts - 6), y = w => oben + (1 - (w - min) / (max - min)) * (H - oben - unten), text = (px, py, t, mehr = {}) => { const k = svg('text', { x: px, y: py, 'text-anchor': 'middle', ...mehr }); k.textContent = t; return k; };
+  const s = svg('svg', { viewBox: `0 0 ${B} ${H}`, class: 'bild', role: 'group', 'aria-label': titel });
+  s.style.setProperty('--farbe', `var(--${farbe})`);
+  for (let i = 0; i <= Math.round((max - min) / schritt); i++) { const w = min + i * schritt; s.append(svg('line', { class: 'linie', x1: links, x2: B, y1: y(w), y2: y(w) }), text(links - 8, y(w) + 4, zahl(w, schritt < 1 ? 2 : schritt % 1 ? 1 : 0, 0), { 'text-anchor': 'end' })); }
+  // Beschriftung: Monate oder Jahre, so dicht wie lesbar
+  const [j0, m0] = [new Date(a * 864e5).getUTCFullYear(), new Date(a * 864e5).getUTCMonth()], monate = Math.ceil(dauer / 30.4) + 1, platz = Math.max(2, Math.floor((B - links) / (schmal ? 44 : 64))), weite = [1, 2, 3, 6, 12, 24, 60, 120].find(n => monate / n <= platz) ?? 240;
+  for (let m = weite < 12 ? 0 : Math.ceil(m0 / 12) * 12; ; m += weite) {
+    const t = Date.UTC(j0, m, 1) / 864e5, d = new Date(t * 864e5);
+    if (t > e) break;
+    if (t < a || x(t) > B - 14) continue;
+    s.append(text(Math.max(links + 14, x(t)), H - 8, d.getUTCMonth() && weite < 12 ? MONATE[d.getUTCMonth()].slice(0, 3) : String(d.getUTCFullYear())), svg('line', { class: 'linie', x1: x(t), x2: x(t), y1: H - unten, y2: H - unten + 5 }));
+  }
+  for (const r of teile) if (r.length > 1) s.append(svg('path', { class: 'kurve', fill: 'none', d: r.map((p, i) => `${i ? 'L' : 'M'}${x(p.tag)} ${y(p.wert)}`).join('') }));
+  punkte.forEach((p, i) => {
+    const l = i ? (x(punkte[i - 1].tag) + x(p.tag)) / 2 : links, r = i < punkte.length - 1 ? (x(punkte[i + 1].tag) + x(p.tag)) / 2 : B, wert = `${zahl(p.wert, stellen)} ${einheit}`, dazu = `Abgelesen am ${datum(p.datum)}`;
+    const g = svg('g', { tabindex: 0, role: 'img', 'aria-label': `${dazu}: ${wert}` }, svg('circle', { class: 'ort', cx: x(p.tag), cy: y(p.wert), r: punkte.length > 60 ? 2 : 4 }), svg('rect', { class: 'flaeche', x: l, y: oben, width: Math.max(1, r - l), height: H - oben - unten }));
+    for (const art of ['pointerenter', 'focus']) g.addEventListener(art, () => zeigen(g, wert, dazu));
+    g.addEventListener('blur', weg);
+    g.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') weg(); });
     s.append(g);
   });
   return s;

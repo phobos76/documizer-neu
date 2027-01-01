@@ -15,6 +15,18 @@ export function abschnitte(werk) {
   return erg.sort((a, b) => a.von - b.von);
 }
 
+/** Stände als Linien: [[{ tag, wert, datum }]]. Nach einem Wechsel oder Überlauf beginnt eine neue. */
+export function standreihen(werk) {
+  const erg = [];
+  let vor;
+  for (const s of [...werk.staende].sort((a, b) => a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.geraet_id - b.geraet_id)) {
+    if (!vor || vor.geraet_id !== s.geraet_id || s.ueberlauf) erg.push([]);
+    erg.at(-1).push({ tag: tagNr(s.datum), wert: s.wert, datum: s.datum });
+    vor = s;
+  }
+  return erg;
+}
+
 /** Gas in kWh: an jedem Wechsel des Faktors teilen. Vor dem ersten bekannten Faktor gilt dieser. */
 export function inKwh(liste, faktoren) {
   const f = [...faktoren].sort((a, b) => a.ab < b.ab ? -1 : 1).map(x => ({ ab: tagNr(x.ab), wert: x.brennwert * x.zustandszahl }));

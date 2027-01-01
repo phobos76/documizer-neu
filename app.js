@@ -1,5 +1,5 @@
 import { $, el, zahl, datum, melden, dialog } from './grund.js';
-import { knopf, bildknopf, urheber, werkname, wahl, ablesen, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl } from './ansichten.js';
+import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, werkname, wahl, ablesen, standDialog, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
 import { uebersichtZeigen, uebersichtwahl, THEMEN, themaStellen } from './uebersichten.js';
 import { pruefen, geraet } from './pruefen.js';
 import * as D from './dropbox.js';
@@ -9,7 +9,7 @@ import { symbol as zeichen, symbolknopf } from './symbole.js';
 import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
 import { vorhalten } from './lesen.js';
 
-const GEBAUT = '01.01.2027, 13:51';                                // setzt paket.sh
+const GEBAUT = '01.01.2027, 14:40';                                // setzt paket.sh
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
 const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -20,7 +20,7 @@ const schritte = (...t) => el('ol', {}, t.map(x => el('li', { textContent: x }))
 
 // ---------------------------------------------------------------- Symbol
 
-let symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
+let immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
 const bild = (art, px = 192) => `icon-${art === 'hell' ? 'hell-' : ''}${px}.png`;
 function symbolStellen(art) {
   symbol = art;
@@ -33,7 +33,7 @@ const symbole = neu => symbolwahl([['dunkel', bild('dunkel')], ['hell', bild('he
 function startseite(titel, ...teile) {
   $('leiste').hidden = true;
   $('seite').style.maxWidth = '';
-  $('seite').replaceChildren(el('div', { className: 'start' }, el('img', { src: bild(symbol), alt: '', width: 84, height: 84 }), el('h1', { textContent: titel }), teile, el('p', { id: 's-fehler', className: 'fehler', role: 'alert' }), urheber(GEBAUT)));
+  $('seite').replaceChildren(el('div', { className: 'start' }, el('img', { src: bild(symbol), alt: '', width: 84, height: 84 }), el('h1', { textContent: titel }), teile, el('p', { id: 's-fehler', className: 'fehler', role: 'alert' })));
 }
 const startfehler = e => { $('s-fehler').textContent = e.message; };
 /** Knopf, der während der Arbeit gesperrt ist und Fehler darunter zeigt */
@@ -106,7 +106,7 @@ function passwortFragen(neu) {
 }
 
 async function oeffnen() {
-  ausgang = await L.alle('ausgang');
+  ausgang = (await L.alle('ausgang')).sort((a, b) => a.zeit - b.zeit);
   const paket = await L.lesen('werte', 'paket');
   if (paket) try { daten = await T.daten(schluessel, 'daten', paket); } catch { /* alter Schlüssel, der Abgleich holt alles neu */ }
   $('leiste').hidden = false;
@@ -172,8 +172,8 @@ async function weiterPruefen() {
 
 async function senden() {
   for (const a of ausgang.filter(a => !a.oben && !a.fehler && !a.frage)) {
-    const { id, werk, datum, wert, trotzdem, ueberlauf } = a;
-    await box.ablegen(`/e/${id}.dok`, await T.verschliessen(schluessel, 'e/' + id, { fassung: 1, werk, datum, wert, trotzdem, ueberlauf }));
+    const { id, oben, fehler, frage, ...rest } = a;
+    await box.ablegen(`/e/${id}.dok`, await T.verschliessen(schluessel, 'e/' + id, { fassung: 1, ...rest }));
     if (!ausgang.includes(a)) { await box.entfernen(`/e/${id}.dok`); continue; }                          // inzwischen zurückgezogen
     await merken(a, { oben: true });
   }
@@ -201,13 +201,44 @@ async function quittieren() {
 /** Daten vom PC samt den Ständen, die noch unterwegs sind */
 function zaehler() {
   return (daten?.zaehler ?? []).map(z => ({ tarife: [], zahlungen: [], ...z, zaehlwerke: z.zaehlwerke.map(w => {
-    const dazu = ausgang.filter(a => a.werk === w.kennung && !a.fehler && !a.frage).map(a => ({ id: a.id, datum: a.datum, wert: a.wert, ueberlauf: a.ueberlauf, geraet_id: geraet(z, a.datum).id, notiz: '', wartet: true }))
-      .filter(a => !w.staende.some(s => s.datum === a.datum && s.geraet_id === a.geraet_id));
-    return dazu.length ? { ...w, staende: [...w.staende, ...dazu].sort((a, b) => a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.geraet_id - b.geraet_id) } : w;
+    const meine = ausgang.filter(a => a.werk === w.kennung && !problem(a));
+    if (!meine.length) return w;
+    const da = w.staende.flatMap(s => {
+      const a = meine.find(a => a.tat && a.stand === s.id);
+      if (!a || s.datum !== a.alt.datum || s.wert !== a.alt.wert) return [s];                            // schon übernommen oder am PC anders
+      return a.tat === 'loeschen' ? [] : [{ ...s, datum: a.datum, wert: a.wert, ueberlauf: a.ueberlauf, notiz: a.notiz ?? '', geraet_id: a.datum === s.datum ? s.geraet_id : geraet(z, a.datum).id, wartet: true, auftrag: a.id }];
+    });
+    const dazu = meine.filter(a => !a.tat).map(a => ({ id: a.id, auftrag: a.id, datum: a.datum, wert: a.wert, ueberlauf: a.ueberlauf, geraet_id: geraet(z, a.datum).id, notiz: a.notiz ?? '', wartet: true }))
+      .filter(a => !da.some(s => s.datum === a.datum && s.geraet_id === a.geraet_id));
+    return { ...w, staende: [...da, ...dazu].sort((a, b) => a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.geraet_id - b.geraet_id) };
   }) }));
 }
 
 // ---------------------------------------------------------------- Ansichten
+
+/** Immobilie wählen. richtung sagt, von wo die neue Seite hereinkommt. */
+async function immobilieStellen(wert, richtung = '') {
+  if (wert === immobilie || offeneEingabe()) return;
+  immobilie = wert;
+  zeigen();
+  const s = $('seite');
+  s.classList.remove('seitlich-links', 'seitlich-rechts');
+  if (richtung) { void s.offsetWidth; s.classList.add('seitlich-' + richtung); }
+  await L.schreiben('werte', 'immobilie', wert);
+}
+const umschalter = () => immobilienwahl(daten?.immobilien, auswahl(daten?.immobilien, [], immobilie).ist, wert => immobilieStellen(wert));
+const rollt = e => { for (; e && e !== document.body; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true; return false; };
+let wisch = null;
+$('seite').addEventListener('touchstart', e => { const t = e.touches[0]; wisch = e.touches.length === 1 && t.clientX > 28 && t.clientX < innerWidth - 28 && !e.target.closest('input,select') && !rollt(e.target) ? { x: t.clientX, y: t.clientY, zeit: Date.now() } : null; }, { passive: true });      // der Rand gehört der Zurück-Geste von iOS
+$('seite').addEventListener('touchend', e => {
+  const t = e.changedTouches[0], w = wisch, i = daten?.immobilien ?? [];
+  wisch = null;
+  if (!w || i.length < 2 || !/^#?(uebersicht|ablesen|kosten)?$/.test(location.hash) || Date.now() - w.zeit > 800) return;
+  const dx = t.clientX - w.x, dy = t.clientY - w.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const reihe = ['alle', ...i.map(x => x.id)], neu = reihe[reihe.indexOf(auswahl(i, [], immobilie).ist) + (dx < 0 ? 1 : -1)];
+  if (neu !== undefined) immobilieStellen(neu, dx < 0 ? 'links' : 'rechts');
+}, { passive: true });
 
 const wann = t => { const d = new Date(t), h = d.toDateString() === new Date().toDateString(); return (h ? 'heute' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })) + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr'; };
 function knopfStand() { const b = $('b-neu'); if (b) { b.disabled = stand.laeuft; b.classList.toggle('dreht', stand.laeuft); } }
@@ -219,9 +250,8 @@ const uebersichtbreite = () => Math.min(innerWidth, uebersichtart === 'haus' ? M
 function uebersicht(liste) {
   const b = symbolknopf('neu', 'Aktualisieren', abgleichen), aktiv = liste.filter(z => z.aktiv);
   b.id = 'b-neu';
-  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), b), lage(), hinweisOffen(),
-    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32) : absatz('Lege am PC zuerst deine Zähler an.'),
-    stand.geholt && absatz(`Zuletzt aktualisiert: ${wann(stand.geholt)}`, 'klein leise')];
+  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), el('div', { className: 'abgleich' }, stand.geholt && el('span', { className: 'klein leise' }, 'Zuletzt aktualisiert', el('br'), wann(stand.geholt)), b)), umschalter(), lage(), hinweisOffen(),
+    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32, daten.immobilien) : absatz(daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.')];
 }
 const hinweisOffen = () => ausgang.some(problem) ? el('a', { className: 'warnung', href: '#ablesen', style: 'display:block;text-decoration:none', textContent: 'Der PC konnte einen Stand nicht übernehmen. Tippe hier, um ihn zu prüfen.' }) : null;
 
@@ -234,12 +264,34 @@ async function sichern({ werk, zaehlwerk_id, ...d }) {
   await eintragen({ werk: w.kennung, datum: d.datum, wert: r.ok, trotzdem: !!d.trotzdem, ueberlauf: r.ueberlauf });
   return { ok: 1 };
 }
+/** Ändert oder löscht (neu = null) einen Stand und merkt das für den PC vor. Antwort wie sichern(). */
+async function nachtragen(z, w, s, neu) {
+  let d = null;
+  if (neu) {
+    const jetzt = zaehler().find(x => x.id === z.id), wj = jetzt?.zaehlwerke.find(x => x.id === w.id);
+    if (!wj) return { fehler: 'Diesen Zähler gibt es am PC nicht mehr.' };
+    const r = pruefen(jetzt, wj, neu, s);
+    if (!('ok' in r)) return r;
+    d = { datum: neu.datum, wert: r.ok, ueberlauf: r.ueberlauf, notiz: neu.notiz.trim(), trotzdem: !!neu.trotzdem };
+  }
+  const a = s.auftrag && ausgang.find(x => x.id === s.auftrag);      // eine Eingabe, die noch unterwegs ist, wird ersetzt
+  if (s.auftrag && !a) return schonDort();
+  if (a?.oben) try { if (!await box.entfernen(`/e/${a.id}.dok`)) return schonDort(); } catch (e) { return { fehler: e instanceof D.Offline ? 'Dieser Stand ist schon unterwegs zum PC. Ändern kannst du ihn erst wieder mit Verbindung.' : e.message }; }
+  const bezug = a ? a.tat && { stand: a.stand, alt: a.alt } : { stand: s.id, alt: { datum: s.datum, wert: s.wert } };
+  if (d) await eintragen({ werk: w.kennung, ...bezug ? { tat: 'aendern', ...bezug } : {}, ...d });
+  else if (bezug) await eintragen({ werk: w.kennung, tat: 'loeschen', ...bezug, ...bezug.alt });
+  if (a) await verwerfen(a);
+  zeigen();
+  abgleichen();
+  return { ok: 1 };
+}
+const schonDort = () => { abgleichen(); return { fehler: 'Der PC hat diesen Stand gerade übernommen. Warte einen Moment und öffne ihn dann noch einmal.' }; };
 const fotografiert = (z, w, datei) => aufnehmen(z, w, datei, sichern, () => { zeigenWennFrei(); abgleichen(); });
 
 function ablesenSeite(liste) {
-  const teile = [el('div', { className: 'kopf' }, el('h1', { textContent: 'Ablesen' })), lage()];
+  const teile = [el('div', { className: 'kopf' }, el('h1', { textContent: 'Ablesen' })), umschalter(), lage()];
   if (ausgang.some(problem)) teile.push(unterwegs(ausgang.filter(problem), 'Bitte prüfen'));
-  teile.push(liste.some(z => z.aktiv) ? ablesen(liste, sichern, gut => { if (gut) abgleichen(); zeigenWennFrei(); }, (z, w) => [fotofeld(true, `${werkname(z, w)}: Foto aufnehmen`, f => fotografiert(z, w, f)), fotofeld(false, `${werkname(z, w)}: vorhandenes Foto wählen`, f => fotografiert(z, w, f))]) : absatz(daten ? 'Lege am PC zuerst deine Zähler an.' : 'Noch keine Daten vom PC.'));
+  teile.push(liste.some(z => z.aktiv) ? ablesen(liste, sichern, gut => { if (gut) abgleichen(); zeigenWennFrei(); }, (z, w) => [fotofeld(true, `${werkname(z, w)}: Foto aufnehmen`, f => fotografiert(z, w, f)), fotofeld(false, `${werkname(z, w)}: vorhandenes Foto wählen`, f => fotografiert(z, w, f))]) : absatz(!daten ? 'Noch keine Daten vom PC.' : daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.'));
   const offen = ausgang.filter(a => !problem(a));
   if (offen.length) teile.push(unterwegs(offen, 'Unterwegs zum PC'));
   return teile;
@@ -255,20 +307,21 @@ function unterwegs(liste, titel) {
   const name = a => { for (const z of daten?.zaehler ?? []) for (const w of z.zaehlwerke) if (w.kennung === a.werk) return [werkname(z, w), `${zahl(a.wert, w.nachkomma)} ${z.einheit}`]; return ['Unbekannter Zähler', zahl(a.wert, 3)]; };
   const zurueck = async a => {
     try {
-      if (a.oben && !await box.entfernen(`/e/${a.id}.dok`)) { melden('Der PC hat diesen Stand schon übernommen. Ändern kannst du ihn dort.'); return abgleichen(); }
+      if (a.oben && !await box.entfernen(`/e/${a.id}.dok`)) { melden('Der PC hat das schon übernommen. Ändern kannst du den Stand beim Zähler.'); return abgleichen(); }
       await verwerfen(a);
       zeigen();
     } catch (e) { melden(e.message); }
   };
   return el('section', { className: 'karte' }, el('h2', { textContent: titel }), liste.sort((a, b) => a.zeit - b.zeit).map(a => { const [n, w] = name(a); return el('div', { className: 'reihe' },
-    el('div', {}, el('b', { textContent: n }), el('div', { textContent: `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
-    a.frage && knopf('Stimmt', async () => { const { werk, datum, wert, ueberlauf } = a; await eintragen({ werk, datum, wert, ueberlauf, trotzdem: true }); await verwerfen(a); zeigen(); abgleichen(); }), knopf(problem(a) ? 'Verwerfen' : 'Löschen', () => zurueck(a), 'flach gefahr')); }));
+    el('div', {}, el('b', { textContent: n }), el('div', { textContent: a.tat === 'loeschen' ? `Löschen: ${w} am ${datum(a.datum)}` : a.tat ? `Ändern in ${w} am ${datum(a.datum)}` : `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
+    a.frage && knopf('Stimmt', async () => { const { id, zeit, oben, fehler, frage, ...rest } = a; await eintragen({ ...rest, trotzdem: true }); await verwerfen(a); zeigen(); abgleichen(); }), knopf(problem(a) ? 'Verwerfen' : 'Zurücknehmen', () => zurueck(a), 'flach gefahr')); }));
 }
 
 function einzeln(z) {
-  const haupt = daten.zaehler.find(h => h.id === z.haupt_id);
-  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z),
-    absatz('Stände, Preise und Abschläge änderst du am PC.', 'klein leise')];
+  const haupt = daten.zaehler.find(h => h.id === z.haupt_id), kann = daten.kann?.includes('aendern');      // ein älterer PC hielte die Änderung für einen neuen Stand
+  const weg = (w, s) => dialog('Stand löschen?', absatz(`${datum(s.datum)}: ${zahl(s.wert, w.nachkomma)} ${z.einheit}`), 'Löschen', async () => (await nachtragen(z, w, s, null)).fehler, { gefahr: true });
+  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z, kann && ((w, s) => [symbolknopf('stift', 'Ändern', () => standDialog(z, w, s, ({ werk, ...d }) => nachtragen(z, w, s, d))), symbolknopf('tonne', 'Löschen', () => weg(w, s), 'gefahr')])),
+    absatz(kann ? 'Preise und Abschläge änderst du am PC.' : 'Stände kannst du hier ändern, sobald am PC die neue Fassung von Meterizer läuft.', 'klein leise')];
 }
 
 function einstellungen() {
@@ -280,7 +333,8 @@ function einstellungen() {
     el('section', { className: 'karte' }, el('h2', { textContent: 'Symbol in der App' }), symbole(zeigen), absatz('Auf dem Home-Bildschirm bleibt das Symbol, das du beim Hinzufügen gewählt hast.', 'klein leise')),
     APPLE && !ALS_APP && el('section', { className: 'karte' }, el('h2', { textContent: 'Home-Bildschirm' }), absatz('Lege Meterizer iOS mit dem Symbol deiner Wahl auf den Home-Bildschirm.'), knopf('Symbol wählen und hinzufügen …', installieren)),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Ablesen per Foto' }), el('p', { id: 'modelle', textContent: modelltext() }), absatz('Deine Fotos werden nur auf diesem Gerät gelesen. Die App speichert und sendet sie nicht.', 'klein leise')),
-    el('section', { className: 'karte' }, el('h2', { textContent: 'Dieses Gerät' }), absatz('Abmelden löscht alle Daten der App auf diesem Gerät und ihren Zugang zu deiner Dropbox. Am PC und in der Dropbox bleibt alles erhalten.'), knopf('Abmelden …', abmelden, 'gefahr')), urheber(GEBAUT)];
+    el('section', { className: 'karte' }, el('h2', { textContent: 'Dieses Gerät' }), absatz('Abmelden löscht alle Daten der App auf diesem Gerät und ihren Zugang zu deiner Dropbox. Am PC und in der Dropbox bleibt alles erhalten.'), knopf('Abmelden …', abmelden, 'gefahr')),
+    urheber(GEBAUT)];       // unten in den Einstellungen wie in Documizer iOS
 }
 
 function abmelden() {
@@ -302,7 +356,8 @@ function abmelden() {
 function zeigen() {
   if (!schluessel) return;
   const [bereich, nr] = (location.hash.slice(1) || 'uebersicht').split('/'), liste = zaehler(), z = bereich === 'zaehler' && liste.find(x => x.id === +nr);
-  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(liste) : bereich === 'einstellungen' ? einstellungen() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), ...kostenseite(liste, ansicht.kosten ??= {}, zeigen)] : uebersicht(liste);
+  const sicht = auswahl(daten?.immobilien, liste, immobilie).liste;
+  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(sicht) : bereich === 'einstellungen' ? einstellungen() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), umschalter(), ...kostenseite(sicht, ansicht.kosten ??= {}, zeigen)] : uebersicht(sicht);
   $('tipp').hidden = true;
   $('seite').style.maxWidth = `${z || bereich === 'kosten' ? 1100 : ['ablesen', 'einstellungen'].includes(bereich) ? 760 : uebersichtbreite()}px`;
   $('seite').replaceChildren(...teile.filter(Boolean));
@@ -326,6 +381,7 @@ async function start() {
   await L.oeffnen();
   symbolStellen(await L.lesen('werte', 'symbol') ?? 'dunkel');
   uebersichtart = await L.lesen('werte', 'uebersicht') ?? uebersichtart;
+  immobilie = await L.lesen('werte', 'immobilie') ?? immobilie;
   themaStellen(thema = await L.lesen('werte', 'thema') ?? thema);
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => themaStellen(thema));
   navigator.serviceWorker?.register('sw.js').catch(() => {});

@@ -60,3 +60,7 @@ details summary{cursor:pointer;color:var(--akz);margin-top:10px}
 @media(max-width:700px){body{display:block}nav{position:sticky;height:auto;flex-direction:row;padding:8px;z-index:2;border:0;border-bottom:1px solid var(--rand);overflow:auto}.marke,.gruppe,#menuefuss .nursymbol{display:none}#menuefuss{margin:0;border:0;padding:0}#menuefuss a{width:48px}nav a{gap:8px}main{padding:16px}main>.kopf{margin:-16px -16px 16px;padding:10px 16px}.ablesung,.felder{grid-template-columns:1fr}}
 .hilfe{max-width:820px}.hilfe h2:not(:first-child){margin-top:22px}.hilfe p{line-height:1.55}.reiter{margin-bottom:16px;overflow-x:auto}
 main p a,main td a{color:var(--akz)}
+.kalender{display:flex;flex:1;min-width:0;position:relative}.kalender[hidden]{display:none}.datum input:not([type=checkbox]){min-width:0;width:100%}.tagtext{display:none}.zurueckknopf{margin-right:2px}
+.reiter .wahl button{white-space:nowrap}.immobilie>h2{display:flex;align-items:center;gap:8px;margin:0 0 12px}.immobilie+.immobilie{margin-top:28px}.karte .wo{margin:20px 0 8px}
+.mitart{display:inline-flex;align-items:center;gap:8px}
+main>.hilfespalte{max-width:820px}

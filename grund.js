@@ -54,5 +54,5 @@ export function dialog(titel, inhalt, knopf, tun, { gefahr = false, links = null
   d.setAttribute('aria-labelledby', 'dialogtitel');
   d.replaceChildren(f);
   if (!d.open) d.showModal();
-  (f.querySelector('input,select') ?? (gefahr ? null : los))?.focus();
+  (f.querySelector('input:not([type=date]),select') ?? (gefahr ? null : los))?.focus();
 }

@@ -24,15 +24,15 @@ export const geraet = (z, am) => z.geraete.filter(g => !g.ab || g.ab <= am).sort
 
 const mitte = l => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
-/** { ok: Stand als Zahl, ueberlauf }, { fehler } oder { frage } */
-export function pruefen(z, w, { datum: am, wert: text, trotzdem, ueberlauf }) {
+/** { ok: Stand als Zahl, ueberlauf }, { fehler } oder { frage }. bisher: der Stand, der geändert wird */
+export function pruefen(z, w, { datum: am, wert: text, trotzdem, ueberlauf }, bisher) {
   try {
     if (!/^\d{4}-\d\d-\d\d$/.test(am || '')) throw new Nein('Bitte ein Datum eingeben.');
     if (am > heute()) throw new Nein('Das Datum liegt in der Zukunft.');
     const wert = Math.round(zahl(text) * 1e4) / 1e4, voll = 10 ** w.vorkomma;
     if (wert >= voll) throw new Nein(`Der Zähler hat nur ${w.vorkomma} Stellen vor dem Komma.`);
     if (Math.abs(wert - Number(wert.toFixed(w.nachkomma))) > 1e-9) throw new Nein(w.nachkomma ? `Der Zähler hat nur ${w.nachkomma} Stellen nach dem Komma.` : 'Der Zähler hat keine Stellen nach dem Komma.');
-    const g = geraet(z, am).id, reihe = w.staende.filter(s => s.geraet_id === g).sort((a, b) => a.datum < b.datum ? -1 : 1);
+    const g = bisher?.datum === am ? bisher.geraet_id : geraet(z, am).id, reihe = w.staende.filter(s => s.geraet_id === g && s.id !== bisher?.id).sort((a, b) => a.datum < b.datum ? -1 : 1);
     if (reihe.some(s => s.datum === am)) throw new Nein(`Für den ${schoen(am)} gibt es schon einen Stand.`);
     const vor = reihe.filter(s => s.datum < am).at(-1), nach = reihe.find(s => s.datum > am);
     ueberlauf = !!ueberlauf && !!vor && wert < vor.wert;
