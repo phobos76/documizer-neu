@@ -48,6 +48,11 @@ export function zahlungen(z, von, bis) {
 
 /** Zähler, die hinter diesem sitzen und deren Verbrauch er mitzählt */
 export const dahinter = (z, alle) => alle.filter(x => x.haupt_id === z.id);
+/** Wasser, das durch die Enthärtungsanlage läuft: der Hauptzähler ohne das Gießwasser, das üblicherweise davor abzweigt */
+export function enthaertet(z, alle) {
+  const garten = summe(dahinter(z, alle).map(u => verbrauchVon(u, 'bezug')));
+  return verbrauchVon(z, 'bezug').map(s => ({ ...s, menge: Math.max(0, s.menge - zeitraum(garten, s.von, s.bis).menge) }));
+}
 /** Zähler, deren Verbrauch in keinem anderen steckt. Nur sie dürfen zusammengezählt werden. */
 export const selbststaendig = alle => alle.filter(z => !alle.some(h => h.id === z.haupt_id));
 
@@ -61,7 +66,7 @@ export function abrechnung(z, heute, jahr) {
   if (!liste.length || !z.tarife.some(t => t.richtung === 'bezug')) return null;
   const ende = Math.max(...liste.map(s => s.bis)), jetzt = abrechnungsjahr(z, ende - 1);
   jahr ??= jetzt;
-  const von = beginn(z, jahr), bis = beginn(z, jahr + 1), p = bis > ende ? prognose(liste, Math.ceil((bis - ende) / 28) + 1, pause(z)) : null;
+  const von = beginn(z, jahr), bis = beginn(z, jahr + 1), p = bis > ende ? prognose(liste, Math.ceil((bis - ende) / 28) + 1, pause(z), z.heizzeiten) : null;
   const ist = inEuro(liste, z), soll = p ? inEuro(p.liste, z) : [];
   const k = zeitraum(ist, von, bis), v = zeitraum(soll, von, bis), teil = f => zeitraum(nurMit(ist, f), von, bis).menge + zeitraum(nurMit(soll, f), von, bis).menge;
   const termine = zahlungen(z, von, bis), bezahlt = termine.filter(t => t.tag <= tagNr(heute)), offen = termine.length - bezahlt.length, geld = l => l.reduce((s, t) => s + t.betrag, 0);

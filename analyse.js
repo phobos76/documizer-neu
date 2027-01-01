@@ -3,7 +3,7 @@ import { el, zahl, menge, datum, heute, MONATE } from './grund.js';
 import * as R from './rechnen.js';
 import * as K from './kosten.js';
 import { euro } from './ansichten.js';
-import { anstehend, wann, tageBis } from './fristen.js';
+import { anstehend, mitSalz, wann, tageBis } from './fristen.js';
 import { symbol } from './symbole.js';
 
 export const ABSTAENDE = [['7', 'Wöchentlich'], ['30', 'Monatlich'], ['90', 'Vierteljährlich'], ['0', 'Aus']];
@@ -13,7 +13,7 @@ const tagwert = w => zahl(w, w < 10 ? 2 : 1), prozent = (a, b) => Math.round((a 
 /** [{ art, zaehler (Nummer oder null), name, titel, text }], Wichtiges zuerst. achtung: kümmern, hinweis: Daten ergänzen oder ansehen, gut: erfreulich, info: Einordnung */
 export function befunde({ zaehler, fristen = [] }, jetzt = heute()) {
   const erg = [], tag = R.tagNr(jetzt), aktiv = zaehler.filter(z => z.aktiv);
-  for (const f of anstehend(fristen, jetzt)) erg.push({ art: 'achtung', zaehler: f.zaehler_id, name: 'Frist', titel: f.titel, text: `Fällig am ${datum(f.faellig)}, ${wann(tageBis(f, jetzt))}.` });
+  for (const f of anstehend(mitSalz(fristen, zaehler, jetzt), jetzt)) erg.push({ art: 'achtung', zaehler: f.zaehler_id, name: 'Erinnerung', titel: f.titel, text: `Fällig am ${datum(f.faellig)}, ${wann(tageBis(f, jetzt))}.` });
   for (const z of aktiv) {
     const dazu = (art, titel, text) => erg.push({ art, zaehler: z.id, name: z.voll ?? z.name, titel, text }), e = z.einheit, haupt = zaehler.find(h => h.id === z.haupt_id), nurEin = !z.zaehlwerke.some(w => w.richtung === 'bezug');
     const staende = z.zaehlwerke.flatMap(w => w.staende.map(s => s.datum)).sort(), liste = K.verbrauchVon(z, nurEin ? 'einspeisung' : 'bezug');
@@ -33,7 +33,7 @@ function datenluecken(z, letzter, tag, dazu) {
   if (leer.length && leer.length < z.zaehlwerke.length) dazu('hinweis', 'Zählwerk ohne Stand', `Für ${leer.map(w => w.name).join(' und ')} gibt es noch keinen Stand.`);
   const luecken = z.zaehlwerke.flatMap(w => R.abschnitte(w)).filter(s => s.bis > tag - 730 && s.bis - s.von > 92).sort((a, b) => b.bis - b.von - (a.bis - a.von)), g = luecken[0];
   if (g) dazu('hinweis', 'Lange Lücke', `Zwischen ${datum(R.alsDatum(g.von))} und ${datum(R.alsDatum(g.bis))} gibt es keine Ablesung, das sind ${g.bis - g.von} Tage. Die Monate dazwischen sind nur gleichmäßig verteilt. Ein Stand aus einer alten Rechnung macht sie genauer.`);
-  if (z.art === 'gas' && z.einheit === 'm³' && !z.faktoren.length) dazu('hinweis', 'Umrechnung in kWh fehlt', 'Trage Brennwert und Zustandszahl von der Gasrechnung ein.');
+  if (z.art === 'gas' && z.einheit === 'm³' && !z.faktoren.length) dazu('hinweis', 'Umrechnung in kWh fehlt', z.umrechnung?.length ? 'Der Brennwert fehlt noch. Trage ihn ein oder lies ihn aus der Datei des Netzbetreibers ein.' : 'Trage Brennwert und Zustandszahl von der Gasrechnung ein.');
 }
 
 function verlauf(z, liste, { haupt, nurEin, e }, dazu) {
@@ -56,7 +56,7 @@ function verlauf(z, liste, { haupt, nurEin, e }, dazu) {
 function kosten(z, jetzt, dazu) {
   const t = z.tarife.filter(x => x.richtung === 'bezug').sort((a, b) => a.ab < b.ab ? -1 : 1), h = K.hindernis(z);
   if (!t.length) return dazu('hinweis', 'Preise fehlen', 'Mit Arbeitspreis und Grundpreis berechnet Meterizer auch die Kosten.');
-  if (h) return dazu('hinweis', 'Noch keine Kosten', { stand: 'Es fehlt noch eine zweite Ablesung.', datum: `Der Preis gilt erst ab ${datum(t[0].ab)}, seitdem ist noch kein Verbrauch bekannt.`, faktor: 'Der Preis gilt je kWh, Brennwert und Zustandszahl fehlen noch.' }[h]);
+  if (h) return dazu('hinweis', 'Noch keine Kosten', { stand: 'Es fehlt noch eine zweite Ablesung.', datum: `Der Preis gilt erst ab ${datum(t[0].ab)}, seitdem ist noch kein Verbrauch bekannt.`, faktor: `Der Preis gilt je kWh, ${z.umrechnung?.length ? 'der Brennwert fehlt' : 'Brennwert und Zustandszahl fehlen'} noch.` }[h]);
   const alter = R.tagNr(jetzt) - R.tagNr(t.at(-1).ab);
   if (alter > 548) dazu('hinweis', 'Preis prüfen', `Der letzte Preis gilt seit ${datum(t.at(-1).ab)}. Sieh nach, ob er noch stimmt.`);
   const r = K.abrechnung(z, jetzt);
@@ -90,7 +90,7 @@ export function gesamtbild({ zaehler, immobilien = [] }, jetzt = heute()) {
     if (a.tage > 1) t.push(`In den ${a.tage} Tagen bis ${datum(a.bis)} waren es ${tagwert(a.proTag)} ${e} pro Tag${p === null ? '' : p ? `, ${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als in denselben Tagen des Vorjahrs` : ', so viel wie in denselben Tagen des Vorjahrs'}.`);
     const m = R.letzteMonate(liste, R.alsDatum(liste.at(-1).bis - 1)).filter(x => x.tage === x.ganz).sort((x, y) => y.menge - x.menge);
     if (m.length >= 6 && m[0].menge > 1.2 * m.at(-1).menge) t.push(`Am meisten im ${monatsname(m[0])} mit ${menge(m[0].menge)} ${e}, am wenigsten im ${monatsname(m.at(-1))} mit ${menge(m.at(-1).menge)} ${e}.`);
-    const v = R.prognose(liste, 12, R.pause(z));
+    const v = R.prognose(liste, 12, R.pause(z), z.heizzeiten);
     if (v && !v.grob) t.push(`In den nächsten 12 Monaten sind etwa ${menge(R.zeitraum(v.liste, v.liste[0].von, v.liste[0].von + 365).menge)} ${e} zu erwarten.`);
     if (haupt) t.push(`Ist in ${haupt.voll ?? haupt.name} schon enthalten.`);
     else if (!nurEin && z.tarife.length && !K.hindernis(z)) {

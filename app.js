@@ -1,9 +1,9 @@
 import { $, el, zahl, datum, heute, melden, dialog } from './grund.js';
-import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, voll, werkname, wahl, ablesen, standDialog, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
+import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, voll, werkname, wahl, ablesen, standDialog, verbrauch, zeitvergleich, heizkarte, heizDialog, salzkarte, salzDialog, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
 import { uebersichtZeigen, uebersichtwahl, ZEITRAEUME, THEMEN, themaStellen } from './uebersichten.js';
 import * as F from './fristen.js';
 import * as A from './analyse.js';
-import { pruefen, geraet } from './pruefen.js';
+import { pruefen, geraet, zahl as lies } from './pruefen.js';
 import * as D from './dropbox.js';
 import * as T from './tresor.js';
 import * as L from './speicher.js';
@@ -11,7 +11,7 @@ import { symbol as zeichen, symbolknopf } from './symbole.js';
 import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
 import { vorhalten } from './lesen.js';
 
-const GEBAUT = '01.01.2027, 19:45';                                // setzt paket.sh
+const GEBAUT = '01.01.2027, 21:34';                                // setzt paket.sh
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
 const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -203,7 +203,7 @@ async function quittieren() {
 /** Daten vom PC samt den Ständen, die noch unterwegs sind */
 function zaehler() {
   return (daten?.zaehler ?? []).map(z => ({ tarife: [], zahlungen: [], ...z, zaehlwerke: z.zaehlwerke.map(w => {
-    const meine = ausgang.filter(a => a.werk === w.kennung && !problem(a));
+    const meine = ausgang.filter(a => a.werk === w.kennung && !['heizung', 'salz'].includes(a.tat) && !problem(a));
     if (!meine.length) return w;
     const da = w.staende.flatMap(s => {
       const a = meine.find(a => a.tat && a.stand === s.id);
@@ -264,21 +264,39 @@ async function klappen(liste, zu) {
   scrollTo(0, y);
   await L.schreiben('werte', 'eingeklappt', eingeklappt);
 }
-/** Fristen vom PC ohne die Termine, die hier schon abgehakt und noch unterwegs sind */
-const fristen = () => (daten?.fristen ?? []).filter(f => !ausgang.some(a => a.tat === 'frist' && a.frist === f.id && a.faellig === f.faellig && !problem(a)));
+/** Erinnerungen vom PC ohne die Termine, die hier schon abgehakt und noch unterwegs sind */
+const fristen = () => F.mitSalz(daten?.fristen, daten?.zaehler ?? []).filter(f => !ausgang.some(a => !problem(a) && (f.salz ? a.tat === 'salz' && daten.zaehler.find(z => z.id === f.salz).zaehlwerke.some(w => w.kennung === a.werk) : a.tat === 'frist' && a.frist === f.id && a.faellig === f.faellig)));
 async function abhaken(f) {
+  if (f.salz) { const z = daten.zaehler.find(z => z.id === f.salz); return daten.kann?.includes('salz') ? salzDialog(z, null, d => salzen(z, d)) : undefined; }
   await eintragen({ tat: 'frist', frist: f.id, faellig: f.faellig, titel: f.titel, datum: heute() });
   melden('Erledigt. Der PC übernimmt es beim nächsten Abgleich.');
   zeigen();
   abgleichen();
 }
+async function salzen(z, d) {
+  let kg, preis = null;
+  try { kg = d.kg.trim() ? lies(d.kg) : 0; if (d.preis.trim()) preis = lies(d.preis); } catch (e) { return e.message; }
+  if (!d.datum || d.datum > heute()) return 'Bitte ein gültiges Datum eingeben, das nicht in der Zukunft liegt.';
+  if (!(kg > 0 && kg <= 1000)) return 'Bitte prüfe die Menge in kg.';
+  if (preis > 10000) return 'Bitte prüfe den Preis.';
+  await eintragen({ tat: 'salz', werk: z.zaehlwerke[0].kennung, ...d, kg, preis });
+  melden('Gespeichert. Der PC übernimmt es beim nächsten Abgleich.');
+  zeigen();
+  abgleichen();
+}
+async function heizen(z, an, am) {
+  await eintragen({ tat: 'heizung', werk: z.zaehlwerke[0].kennung, an, datum: am });
+  melden('Gespeichert. Der PC übernimmt es beim nächsten Abgleich.');
+  zeigen();
+  abgleichen();
+}
 function wege() {
   const n = F.anstehend(fristen()).length;
-  return el('div', { className: 'wege' }, daten.fristen?.length > 0 && el('a', { href: '#fristen' }, zeichen('fristen'), 'Fristen', n > 0 && el('i', { textContent: n })), daten.analyse && el('a', { href: '#analyse' }, zeichen('analyse'), 'Analyse', daten.analyse.zeit !== gelesen && el('i', { className: 'punkt', role: 'img', ariaLabel: 'neu' })));
+  return el('div', { className: 'wege' }, fristen().length > 0 && el('a', { href: '#fristen' }, zeichen('fristen'), 'Erinnerungen', n > 0 && el('i', { textContent: n })), daten.analyse && el('a', { href: '#analyse' }, zeichen('analyse'), 'Analyse', daten.analyse.zeit !== gelesen && el('i', { className: 'punkt', role: 'img', ariaLabel: 'neu' })));
 }
 /** Kalenderdatei weitergeben. Ohne Teilen-Menü wird sie geladen. */
 async function inKalender() {
-  const datei = new File([F.kalenderdatei(daten.fristen, daten.zaehler)], 'Meterizer Fristen.ics', { type: 'text/calendar' });
+  const datei = new File([F.kalenderdatei(fristen(), daten.zaehler)], 'Meterizer Erinnerungen.ics', { type: 'text/calendar' });
   if (navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name !== 'AbortError') melden('Das Teilen hat nicht geklappt.'); } return; }
   const url = URL.createObjectURL(datei);
   el('a', { href: url, download: datei.name }).click();
@@ -287,8 +305,8 @@ async function inKalender() {
 const zurueck = () => el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' });
 function fristenSeite() {
   const l = fristen(), unter = ausgang.filter(a => a.tat === 'frist');
-  return [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Fristen' }), daten?.fristen?.some(f => !f.fertig) && F.kalenderknopf(inKalender)), lage(), unter.length > 0 && unterwegs(unter, unter.some(problem) ? 'Bitte prüfen' : 'Unterwegs zum PC'),
-    ...l.length ? F.fristenliste(l, daten.zaehler, { erledigen: daten.kann?.includes('frist') && abhaken }) : [!unter.length && absatz('Es gibt noch keine Fristen. Lege sie am PC an.')], absatz('Anlegen und ändern kannst du Fristen am PC. Die App erinnert dich nur, wenn du sie öffnest. Mit „In den Kalender“ erinnert dich auch der Kalender.', 'klein leise')];
+  return [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Erinnerungen' }), l.some(f => !f.fertig) && F.kalenderknopf(inKalender)), lage(), unter.length > 0 && unterwegs(unter, unter.some(problem) ? 'Bitte prüfen' : 'Unterwegs zum PC'),
+    ...l.length ? F.fristenliste(l, daten.zaehler, { erledigen: daten.kann?.includes('frist') && abhaken }) : [!unter.length && absatz('Es gibt noch keine Erinnerungen. Lege sie am PC an.')], absatz('Anlegen und ändern kannst du Erinnerungen am PC. Die App erinnert dich nur, wenn du sie öffnest. Mit „In den Kalender“ erinnert dich auch der Kalender.', 'klein leise')];
 }
 const analyseLesen = () => { if (daten?.analyse && daten.analyse.zeit !== gelesen) L.schreiben('werte', 'analyse_gelesen', gelesen = daten.analyse.zeit); };
 const analyseSeite = () => (analyseLesen(), [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Analyse' })), ...daten?.analyse ? A.analyseZeigen(daten.analyse, daten.zaehler.map(z => z.id)) : [absatz('Noch keine Analyse. Der PC erstellt sie, sobald Meterizer dort geöffnet ist.')]]);
@@ -343,7 +361,7 @@ async function eintragen(d) {
 }
 
 function unterwegs(liste, titel) {
-  const name = a => { if (a.tat === 'frist') return [a.titel, datum(a.faellig)]; for (const z of daten?.zaehler ?? []) for (const w of z.zaehlwerke) if (w.kennung === a.werk) return [werkname(z, w), `${zahl(a.wert, w.nachkomma)} ${z.einheit}`]; return ['Unbekannter Zähler', zahl(a.wert, 3)]; };
+  const name = a => { if (a.tat === 'frist') return [a.titel, datum(a.faellig)]; for (const z of daten?.zaehler ?? []) for (const w of z.zaehlwerke) if (w.kennung === a.werk) return ['heizung', 'salz'].includes(a.tat) ? [voll(z), ''] : [werkname(z, w), `${zahl(a.wert, w.nachkomma)} ${z.einheit}`]; return ['Unbekannter Zähler', zahl(a.wert, 3)]; };
   const zurueck = async a => {
     try {
       if (a.oben && !await box.entfernen(`/e/${a.id}.dok`)) { melden('Der PC hat das schon übernommen. Ändern kannst du den Stand beim Zähler.'); return abgleichen(); }
@@ -352,15 +370,15 @@ function unterwegs(liste, titel) {
     } catch (e) { melden(e.message); }
   };
   return el('section', { className: 'karte' }, el('h2', { textContent: titel }), liste.sort((a, b) => a.zeit - b.zeit).map(a => { const [n, w] = name(a); return el('div', { className: 'reihe' },
-    el('div', {}, el('b', { textContent: n }), el('div', { textContent: a.tat === 'frist' ? `Erledigt, Termin ${w}` : a.tat === 'loeschen' ? `Löschen: ${w} am ${datum(a.datum)}` : a.tat ? `Ändern in ${w} am ${datum(a.datum)}` : `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
+    el('div', {}, el('b', { textContent: n }), el('div', { textContent: a.tat === 'frist' ? `Erledigt, Termin ${w}` : a.tat === 'heizung' ? `Heizung ${a.an ? 'eingeschaltet' : 'ausgeschaltet'} am ${datum(a.datum)}` : a.tat === 'salz' ? `${zahl(a.kg, 2, 0)} kg Salz nachgefüllt am ${datum(a.datum)}` : a.tat === 'loeschen' ? `Löschen: ${w} am ${datum(a.datum)}` : a.tat ? `Ändern in ${w} am ${datum(a.datum)}` : `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
     a.frage && knopf('Stimmt', async () => { const { id, zeit, oben, fehler, frage, ...rest } = a; await eintragen({ ...rest, trotzdem: true }); await verwerfen(a); zeigen(); abgleichen(); }), knopf(problem(a) ? 'Verwerfen' : 'Zurücknehmen', () => zurueck(a), 'flach gefahr')); }));
 }
 
 function einzeln(z) {
   const haupt = daten.zaehler.find(h => h.id === z.haupt_id), kann = daten.kann?.includes('aendern');      // ein älterer PC hielte die Änderung für einen neuen Stand
   const weg = (w, s) => dialog('Stand löschen?', absatz(`${datum(s.datum)}: ${zahl(s.wert, w.nachkomma)} ${z.einheit}`), 'Löschen', async () => (await nachtragen(z, w, s, null)).fehler, { gefahr: true });
-  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), voll(z))), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z, kann && ((w, s) => [symbolknopf('stift', 'Ändern', () => standDialog(z, w, s, ({ werk, ...d }) => nachtragen(z, w, s, d))), symbolknopf('tonne', 'Löschen', () => weg(w, s), 'gefahr')])),
-    absatz(kann ? 'Preise und Abschläge änderst du am PC.' : 'Stände kannst du hier ändern, sobald am PC die neue Fassung von Meterizer läuft.', 'klein leise')];
+  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), voll(z))), verbrauch(z, ansicht[z.id] ??= {}, zeigen), zeitvergleich(z, ansicht[z.id]), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], z.art === 'gas' && (z.heizzeiten?.length > 0 || daten.kann?.includes('heizung')) && heizkarte(z, { schalten: daten.kann?.includes('heizung') && (an => heizDialog(an, am => heizen(z, an, am))) }, ausgang.some(a => a.tat === 'heizung' && !problem(a) && a.werk === z.zaehlwerke[0].kennung)), z.art === 'wasser' && !haupt && (z.salz?.length > 0 || daten.kann?.includes('salz')) && salzkarte(z, daten.zaehler, { eintragen: daten.kann?.includes('salz') && (() => salzDialog(z, null, d => salzen(z, d))) }, ausgang.filter(a => a.tat === 'salz' && a.werk === z.zaehlwerke[0].kennung && !problem(a)).length), staendeliste(z, kann && ((w, s) => [symbolknopf('stift', 'Ändern', () => standDialog(z, w, s, ({ werk, ...d }) => nachtragen(z, w, s, d))), symbolknopf('tonne', 'Löschen', () => weg(w, s), 'gefahr')])),
+    absatz(kann ? 'Preise und Abschläge änderst du am PC.' : 'Stände kannst du hier ändern, sobald am PC die neue Fassung von Meterizer läuft.', 'klein leise')].filter(Boolean);
 }
 
 function einstellungen() {

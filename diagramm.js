@@ -1,5 +1,6 @@
 // Säulen- und Liniendiagramm für Verbrauch und Kosten
-import { $, el, svg, menge, zahl, datum, MONATE } from './grund.js';
+import { $, el, svg, menge, zahl, datum, heute, MONATE } from './grund.js';
+import { heizteile, tagNr } from './rechnen.js';
 
 export function zeigen(ziel, oben, unten) {
   const t = $('tipp'), r = (ziel.querySelector?.('.saeule,.ort') ?? ziel).getBoundingClientRect();
@@ -13,6 +14,10 @@ export function zeigen(ziel, oben, unten) {
 }
 export const weg = () => { $('tipp').hidden = true; };
 addEventListener('scroll', weg, true);
+// Erklärungen (.erklaert) gibt es beim Antippen, auch wenn sie in einem Link stehen. Der nächste Tipp oder Scrollen schließt sie.
+let finger = false, offen = false;
+document.addEventListener('pointerdown', e => { finger = e.pointerType !== 'mouse'; if (offen) { offen = false; weg(); } }, true);
+document.addEventListener('click', e => { const z = finger && e.detail > 0 && e.target.closest?.('.erklaert'); if (!z) return; e.preventDefault(); e.stopImmediatePropagation(); zeigen(z, '', z.dataset.tipp); offen = true; }, true);
 // Tooltips für alles mit data-tipp, mit Maus und Tastatur
 for (const art of ['pointerover', 'focusin']) document.addEventListener(art, e => { const z = e.target.closest?.('[data-tipp]'); if (z && (art === 'focusin' ? z.matches(':focus-visible') : e.pointerType === 'mouse')) zeigen(z, '', z.dataset.tipp); });
 for (const art of ['pointerout', 'focusout', 'click']) document.addEventListener(art, e => { if (e.target.closest?.('[data-tipp]')) weg(); });
@@ -29,13 +34,14 @@ const betrag = (w, einheit) => einheit === '€' ? `${zahl(w, 2)} €` : `${meng
 const da = p => p.tage + (p.progTage ?? 0) > 0, hoch = p => p.menge + (p.prog ?? 0);
 
 /** punkte: [{ kurz, name, menge, tage, ganz, genau, prog?, progTage?, teile?: [{ name, farbe, menge, prog }] }]. prog ist der erwartete Teil, teile stapelt mehrere Zähler. */
-export function diagramm(punkte, { einheit, farbe, titel, klein = false, breite = 820, linie = false }) {
+export function diagramm(punkte, { einheit, farbe, titel, klein = false, breite = 820, linie = false, heizzeiten = [] }) {
   const schmal = breite < 500, B = klein ? 260 : breite, H = klein ? 56 : schmal ? 230 : 290, links = klein ? 0 : schmal ? 46 : 60, oben = klein ? 2 : 24, unten = klein ? 2 : 28, hoehe = H - oben - unten;
   const hoechstes = Math.max(0, ...punkte.map(hoch)), st = klein ? [0, hoechstes || 1] : stufen(hoechstes), max = st.at(-1), feld = (B - links) / punkte.length, b = Math.max(1.5, Math.min(klein ? 14 : 34, feld - Math.min(6, feld * .3)));
   const s = svg('svg', { viewBox: `0 0 ${B} ${H}`, class: 'bild', role: klein ? 'img' : 'group', 'aria-label': titel });
   s.style.setProperty('--farbe', `var(--${farbe})`);
   const y = w => oben + hoehe - w / max * hoehe, mitte = i => links + feld * (i + .5), text = (x, y, t, mehr = {}) => { const e = svg('text', { x, y, 'text-anchor': 'middle', ...mehr }); e.textContent = t; return e; };
   if (!klein) for (const w of st) s.append(svg('line', { class: 'linie', x1: links, x2: B, y1: y(w), y2: y(w) }), text(links - 8, y(w) + 4, zahl(w, 3, 0), { 'text-anchor': 'end' }));
+  if (heizzeiten.length) punkte.forEach((p, i) => { for (const t of heizteile(heizzeiten, p.von, Math.min(p.bis, tagNr(heute()) + 1))) if (t.an) s.append(svg('rect', { class: 'heizung', x: links + feld * (i + (t.von - p.von) / p.ganz), y: oben, width: feld * (t.bis - t.von) / p.ganz, height: hoehe })); });
   const spitze = punkte.findIndex(p => da(p) && hoch(p) === hoechstes);
   if (linie) punkte.forEach((p, i) => {
     const v = punkte[i - 1];

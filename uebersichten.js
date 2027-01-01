@@ -18,14 +18,19 @@ const tagwert = w => zahl(w, w < 10 ? 2 : 1);
 export const ZEITRAEUME = [['7', '7 Tage'], ['30', '30 Tage'], ['365', '12 Monate'], ['0', 'Gesamtzeitraum']];
 const dauer = a => a.wunsch === 365 && !a.kurz ? '12 Monate' : `${a.tage} Tage`;
 
+/** „12 % weniger als im Vorjahr“, leer ohne Vergleichswerte */
+function vergleichstext(a) {
+  const g = a.gegen, p = g && Math.round((a.proTag / g.proTag - 1) * 100), womit = g && (g.art === 'vorjahr' ? 'im Vorjahr' : `in den ${a.tage} Tagen davor`);
+  return !g ? '' : p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als ${womit}` : `so viel wie ${womit}`;
+}
 /** Alles, was die Karten über einen Zähler wissen müssen */
 function lage(z, tage) {
   const bezug = verbrauchVon(z, 'bezug'), ein = verbrauchVon(z, 'einspeisung'), nurEin = !z.zaehlwerke.some(w => w.richtung === 'bezug'), liste = nurEin ? ein : bezug, a = R.durchschnitt(liste, tage);
   const staende = z.zaehlwerke.map(w => ({ w, s: w.staende.at(-1) })).filter(x => x.s), letzter = staende.map(x => x.s.datum).sort().at(-1), e = nurEin ? {} : R.durchschnitt(ein, tage);
-  const bis = [a.bis, e.bis].filter(Boolean).sort().at(-1), ende = bis && R.alsDatum(R.tagNr(bis) - 1), g = a.gegen, p = g && Math.round((a.proTag / g.proTag - 1) * 100), womit = g && (g.art === 'vorjahr' ? 'im Vorjahr' : `in den ${a.tage} Tagen davor`);
+  const bis = [a.bis, e.bis].filter(Boolean).sort().at(-1), ende = bis && R.alsDatum(R.tagNr(bis) - 1);
   a.gestern = R.gestern(liste, heute()); e.gestern = nurEin ? undefined : R.gestern(ein, heute());
   return { z, a, e, nurEin, staende, letzter, da: a.proTag !== undefined, m: ende ? R.letzteMonate(liste, ende) : [], x: !nurEin && ein.length ? R.letzteMonate(ein, ende) : null,
-    vergleich: !g ? '' : p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'} als ${womit}` : `so viel wie ${womit}`,
+    vergleich: vergleichstext(a), wetter: z.art === 'gas' && a.gegen ? R.beiGleichemWetter(bezug, z.temperaturen, [R.tagNr(a.von), R.tagNr(a.bis)], [R.tagNr(a.gegen.von), R.tagNr(a.gegen.bis)], z.heizzeiten) : null,
     gestern: [a.gestern !== undefined && `Gestern ${tagwert(a.gestern)} ${z.einheit}`, e.gestern !== undefined && `eingespeist ${tagwert(e.gestern)} ${z.einheit}`].filter(Boolean).join(', ') };
 }
 /** Auf welche Tage sich ein Wert pro Tag bezieht. Liegt die letzte Ablesung zurück, steht ihr Datum dabei. */
@@ -35,7 +40,15 @@ function spanne(a, ohne = false) {
   return (alt ? `Ø ${a.tage === 1 ? '1 Tag' : dauer(a)} bis ${datum(a.bis)}` : a.tage === 1 ? 'Ø letzter Tag' : `Ø letzte ${dauer(a)}`) + (a.grob && !ohne ? ', geschätzt' : '');
 }
 const spannentipp = l => `Vom ${datum(l.a.von)} bis ${datum(l.a.bis)}${l.a.grob ? '. Zwischen den Ablesungen liegt viel Zeit, der Verbrauch ist gleichmäßig verteilt.' : ''}`;
-const vergleichstipp = l => `Verbrauch pro Tag vom ${datum(l.a.gegen.von)} bis ${datum(l.a.gegen.bis)}: ${tagwert(l.a.gegen.proTag)} ${l.z.einheit}`;
+/** „Bei gleichem Wetter 3 % weniger“ und die Erklärung dazu */
+export const wettertext = w => { const p = Math.round(w.prozent); return p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'}` : 'gleich viel'; };
+export const wettersatz = w => { const [a, b] = w.proTag, p = Math.round((a / b - 1) * 100); return `Nach den Gradtagen war es ${p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'kälter' : 'milder'}` : 'gleich kalt'} (${zahl(a, 1)} statt ${zahl(b, 1)} pro Tag).${w.heiztage ? ` Die Heizung war ${w.heiztage[0]} statt ${w.heiztage[1]} Tage an.` : ''}${w.tage.some((n, i) => n < w.ganz[i]) ? ` Gezählt sind nur Tage mit Ablesungen und Temperaturen, ${w.tage.map((n, i) => `${zahl(n)} von ${zahl(w.ganz[i])}`).join(' und ')}.` : ''} Bei gleichem Wetter: ${wettertext(w)}.`; };
+const wetterfeld = (l, art) => l.wetter && el(art === 'chip' ? 'span' : 'div', { className: art }, el('span', { className: 'erklaert', 'data-tipp': wettersatz(l.wetter), textContent: `Bei gleichem Wetter ${wettertext(l.wetter)}` }));
+/** Was „mehr als im Vorjahr“ genau heißt: beide Zeiträume und beide Werte */
+const vergleichstipp = (l, a = l.a) => { const g = a.gegen, zeile = x => `${datum(x.von)} bis ${datum(x.bis)}: ${tagwert(x.proTag)} ${l.z.einheit}`;
+  return `Verglichen wird ${l.nurEin || a === l.e ? 'die Einspeisung' : 'der Verbrauch'} pro Tag im Durchschnitt.\n${zeile(a)}\n${zeile(g)}${g.art === 'vorjahr' ? '' : '\nFür dieselben Tage im Vorjahr fehlen Ablesungen, deshalb zählt der Zeitraum davor.'}${l.wetter && a === l.a ? '\n' + wettersatz(l.wetter) : ''}`; };
+/** Der Vergleich mit Erklärung: am PC beim Zeigen, am iPhone beim Antippen */
+const vergleichsfeld = (l, art = 'klein leise') => l.vergleich && el(art === 'chip' ? 'span' : 'div', { className: art }, el('span', { className: 'erklaert', 'data-tipp': vergleichstipp(l), textContent: l.vergleich }));
 const summe = m => m.reduce((s, x) => s + x.menge, 0);
 const farbe = l => l.nurEin ? 'einspeisung' : l.z.art;
 
@@ -78,7 +91,7 @@ function verweis(l, klasse, ...teile) {
   const zu = k.zu.includes(l.z.id), b = symbolknopf(zu ? 'zu' : 'auf', `${l.z.name} ${zu ? 'ausklappen' : 'einklappen'}`, () => k.stellen(l.z.id, !zu), 'klappe');
   b.ariaExpanded = String(!zu);
   return el('div', { className: 'klappbar' + (zu ? ' eingeklappt' : '') }, el('a', { className: `karte ${zu ? 'kurzkarte' : klasse}${still}`, href }, ...zu ? [el('span', { className: `kreis ${l.z.art}` }, symbol(l.z.art)), el('div', {}, el('b', { textContent: l.z.name }),
-    el('div', { className: 'klein leise', textContent: !l.da ? fehlt(l) : spanne(l.a) }), l.vergleich && el('div', { className: 'klein leise', textContent: l.vergleich })), l.da && el('div', { className: 'kurzwert' }, tagwert(l.a.proTag), el('small', { textContent: `${l.z.einheit} pro Tag` }))] : teile), b);
+    el('div', { className: 'klein leise', textContent: !l.da ? fehlt(l) : spanne(l.a) }), vergleichsfeld(l)), l.da && el('div', { className: 'kurzwert' }, tagwert(l.a.proTag), el('small', { textContent: `${l.z.einheit} pro Tag` }))] : teile), b);
 }
 /** So viele Spalten, wie gut lesbar nebeneinander passen. Liefert das Gitter und die Breite einer Karte. */
 function gitter(anzahl, platz, kleinste = 300) {
@@ -91,7 +104,7 @@ function gitter(anzahl, platz, kleinste = 300) {
 
 function farbkarten(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
-  g.append(...liste.map(l => verweis(l, 'farbkarte', el('div', { className: `oben ${l.z.art}` }, symbol(l.z.art), kopf(l), l.da ? [el('div', { className: 'gross' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), el('div', { className: 'klein', 'data-tipp': spannentipp(l), textContent: spanne(l.a) }), el('div', { className: 'chips' }, l.vergleich && el('span', { className: 'chip', 'data-tipp': vergleichstipp(l), textContent: l.vergleich }), l.gestern && el('span', { className: 'chip', textContent: l.gestern }), l.nurEin && el('span', { className: 'chip', textContent: 'Einspeisung' }))]
+  g.append(...liste.map(l => verweis(l, 'farbkarte', el('div', { className: `oben ${l.z.art}` }, symbol(l.z.art), kopf(l), l.da ? [el('div', { className: 'gross' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), el('div', { className: 'klein', 'data-tipp': spannentipp(l), textContent: spanne(l.a) }), el('div', { className: 'chips' }, vergleichsfeld(l, 'chip'), wetterfeld(l, 'chip'), l.gestern && el('span', { className: 'chip', textContent: l.gestern }), l.nurEin && el('span', { className: 'chip', textContent: 'Einspeisung' }))]
     : el('p', { textContent: fehlt(l) })), el('div', { className: 'unten12' }, l.da && [el('b', { className: 'klein', textContent: 'Letzte 12 Monate' }), legende(l, l.nurEin ? 'Einspeisung' : 'Verbrauch'), bild(saeulen(l, W, Math.max(130, Math.min(250, W * .45))))], fusszeile(l)))));
   return g;
 }
@@ -117,7 +130,7 @@ function rolle({ w, s }, l) {
 }
 function zaehlwerk(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
-  g.append(...liste.map(l => { const k = verweis(l, 'werkkarte', kopf(l), l.da ? [bild(uhr(l)), l.vergleich && el('div', { className: 'klein mitte', 'data-tipp': vergleichstipp(l) }, l.vergleich, el('span', { className: 'leise', textContent: ' (Strich am Bogen)' })), l.gestern && el('div', { className: 'klein mitte', textContent: l.gestern })] : el('p', { className: 'leise', textContent: fehlt(l) }),
+  g.append(...liste.map(l => { const k = verweis(l, 'werkkarte', kopf(l), l.da ? [bild(uhr(l)), l.vergleich && el('div', { className: 'klein mitte' }, el('span', { className: 'erklaert', 'data-tipp': vergleichstipp(l), textContent: l.vergleich }), el('span', { className: 'leise', textContent: ' (Strich am Bogen)' })), wetterfeld(l, 'klein mitte'), l.gestern && el('div', { className: 'klein mitte', textContent: l.gestern })] : el('p', { className: 'leise', textContent: fehlt(l) }),
     l.staende.length > 0 && el('div', { className: 'werke' }, l.staende.map(x => rolle(x, l))), el('div', { className: 'unten12' }, l.da && [legende(l, l.nurEin ? '12 Monate Einspeisung:' : '12 Monate:'), bild(saeulen(l, W, Math.max(96, Math.min(190, W * .3))))], fusszeile(l))); (k.querySelector?.('.werkkarte') ?? k).style.setProperty('--f', `var(--${farbe(l)})`); return k; }));
   return g;
 }
@@ -132,9 +145,10 @@ function leitung(liste, art, richtung, unter = false) {
   const von = l => ein && !l.nurEin ? l.e : l.a, rate = l => von(l).proTag, bekannt = mit.filter(l => rate(l) !== undefined), l = mit[0], einer = mit.length === 1, gleich = new Set(mit.map(x => x.z.einheit)).size === 1;
   const name = einer ? kurz(l.z.name) : unter ? `Gießwasser, ${mit.length} Zähler` : ARTNAME[art], zusatz = ein ? ', Einspeisung' : mit.some(x => x.x) ? ', Bezug' : '';
   return { ein, art, rate: bekannt.reduce((s, x) => s + rate(x), 0), name: name + zusatz, wert: bekannt.length && gleich ? tagwert(bekannt.reduce((s, x) => s + rate(x), 0)) : null, einheit: l.z.einheit, ziel: einer ? l.z.id : null,
+    tipp: einer && !unter && von(l).gegen ? vergleichstipp(l, von(l)) : '',
     spanne: !bekannt.length || !gleich ? '' : new Set(bekannt.map(x => spanne(von(x), true))).size === 1 ? spanne(von(bekannt[0]), true) : 'Ø je bis zur letzten Ablesung',
     gestern: gleich && bekannt.length === mit.length && mit.every(x => von(x).gestern !== undefined) ? `Gestern ${tagwert(mit.reduce((s, x) => s + von(x).gestern, 0))} ${l.z.einheit}` : '',
-    dazu: unter && bekannt.length ? new Set(mit.map(x => x.haupt.id)).size > 1 ? 'in den Hauptzählern enthalten' : `in ${kurz(l.haupt.name)} enthalten` : !bekannt.length ? 'Noch kein Verbrauch bekannt' : einer ? von(l).grob ? 'geschätzt, selten abgelesen' : ein ? 'vom Dach ins Netz' : l.vergleich : bekannt.length < mit.length ? `${bekannt.length} von ${mit.length} Zählern` : `${mit.length} Zähler zusammen` };
+    dazu: unter && bekannt.length ? new Set(mit.map(x => x.haupt.id)).size > 1 ? 'in den Hauptzählern enthalten' : `in ${kurz(l.haupt.name)} enthalten` : !bekannt.length ? 'Noch kein Verbrauch bekannt' : einer ? von(l).grob ? 'geschätzt, selten abgelesen' : vergleichstext(von(l)).replace(/in den (\d+) Tagen davor/, '$1 Tage davor') : bekannt.length < mit.length ? `${bekannt.length} von ${mit.length} Zählern` : `${mit.length} Zähler zusammen` };
 }
 
 function szene(liste, hoch, schmal, art) {
@@ -154,7 +168,7 @@ function szene(liste, hoch, schmal, art) {
   };
   const blumen = zeit === 'fruehling' ? [30, 132, 168, 214, 246, 318, 690, 760, 905, 960].map((x, i) => `<path d="M${x} 288v-8" stroke="${ld('#4b8a45', '#3c6a42')}" stroke-width="1.800"/><circle cx="${x}" cy="${279 - i % 3}" r="3.400" fill="${[ld('#f6c945', '#c9a23a'), ld('#e8638c', '#b04d6c'), ld('#fff', '#d5dce2')][i % 3]}"/>`).join('') : '';
   const wiese = { winter: [['#cfe0ef', '#2c4560'], ['#f3f8fc', '#48627b'], ['#fff', '#9db2c5']], fruehling: [['#c5e3ae', '#24483b'], ['#abd88f', '#2f5b45'], ['#8cc76f', '#3d7350']], sommer: [['#b9d8b0', '#22423a'], ['#9ecb8f', '#2b5243'], ['#7fb86d', '#386a4c']], herbst: [['#dccf9f', '#3d4034'], ['#cdbd7e', '#4b4a36'], ['#b3a75c', '#5b5a3a']] }[zeit].map(f => ld(...f));
-  const kasten = (x, y, w, k) => { if (!k || schmal) return ''; const f = k.ein ? 'einspeisung' : k.art, zeilen = [k.spanne, k.dazu, k.gestern].filter(Boolean), h = zeilen.length > 2 ? 106 : 90; if (y === 204) y += 90 - h; const inhalt = `<rect width="${w}" height="${h}" rx="14" fill="${KARTE}" stroke="${ld('#c9d6e2', '#3a464f')}"/><rect x="12" y="24" width="42" height="42" rx="12" fill="var(--${f}-hell)"/><svg x="20" y="32" width="26" height="26" viewBox="0 0 24 24"><path fill="none" stroke="var(--${f}-tief)" stroke-width="2" d="${PFADE[k.art]}"/></svg><text x="66" y="25" font-size="13" fill="${LEISE}">${esc(k.name)}</text><text x="66" y="47" font-size="21" font-weight="700" fill="${TEXT}">${k.wert ?? '–'}${k.wert === null ? '' : `<tspan font-size="13" font-weight="400" fill="${LEISE}"> ${esc(k.einheit)} pro Tag</tspan>`}</text>${zeilen.map((t, i) => `<text x="66" y="${64 + 16 * i}" font-size="12" fill="${LEISE}">${esc(t)}</text>`).join('')}`; return k.ziel === null ? `<g transform="translate(${x} ${y})">${inhalt}</g>` : `<a href="#zaehler/${k.ziel}" class="kasten" transform="translate(${x} ${y})">${inhalt}</a>`; };
+  const kasten = (x, y, w, k) => { if (!k || schmal) return ''; const f = k.ein ? 'einspeisung' : k.art, zeilen = [k.spanne, k.dazu, k.gestern].filter(Boolean), h = zeilen.length > 2 ? 106 : 90; if (y === 204) y += 90 - h; const inhalt = `<rect width="${w}" height="${h}" rx="14" fill="${KARTE}" stroke="${ld('#c9d6e2', '#3a464f')}"/><rect x="12" y="24" width="42" height="42" rx="12" fill="var(--${f}-hell)"/><svg x="20" y="32" width="26" height="26" viewBox="0 0 24 24"><path fill="none" stroke="var(--${f}-tief)" stroke-width="2" d="${PFADE[k.art]}"/></svg><text x="66" y="25" font-size="13" fill="${LEISE}">${esc(k.name)}</text><text x="66" y="47" font-size="21" font-weight="700" fill="${TEXT}">${k.wert ?? '–'}${k.wert === null ? '' : `<tspan font-size="13" font-weight="400" fill="${LEISE}"> ${esc(k.einheit)} pro Tag</tspan>`}</text>${zeilen.map((t, i) => { const text = `<text x="66" y="${64 + 16 * i}" font-size="12" fill="${LEISE}">${esc(t)}</text>`; return k.tipp && t === k.dazu ? `<g class="erklaert" data-tipp="${esc(k.tipp)}"><rect x="60" y="${51 + 16 * i}" width="${w - 66}" height="20" fill="transparent"/>${text}</g>` : text; }).join('')}`; return k.ziel === null ? `<g transform="translate(${x} ${y})">${inhalt}</g>` : `<a href="#zaehler/${k.ziel}" class="kasten" transform="translate(${x} ${y})">${inhalt}</a>`; };
   const rohr = (d, c) => `<path d="${d}" fill="none" stroke="${ld('#fff', '#0f1a24')}" stroke-width="10"/><path d="${d}" fill="none" stroke="var(--${c})" stroke-width="6"/>`, pfeil = (x, y, w, c) => `<g transform="translate(${x} ${y}) rotate(${w})"><circle r="10" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M-3-5 3 0-3 5" fill="none" stroke="#fff" stroke-width="2.500"/></g>`;
   const gestirn = [190, hoch ? -60 : 64, hoch ? 40 : 30];
   const schnee = (d, b = 7) => winter ? `<path d="${d}" stroke="${weiss}" stroke-width="${b}" fill="none" stroke-linecap="round"/>` : '', solar = (x, y, w) => ein ? `<g transform="translate(${x} ${y}) rotate(${w})">${[0, 1, 2].map(i => `<rect x="${10 + i * 50}" y="-17" width="46" height="13" rx="2" fill="#1d4f91" stroke="#dbe8f5" stroke-width="1.500"/><path d="M${25 + i * 50}-17v13M${41 + i * 50}-17v13" stroke="#8fb4de" stroke-width="1"/>`).join('')}</g>` : '';
@@ -226,7 +240,7 @@ function haus(liste, platz, n, art) {
   const dahinter = l => art === 'haus' && l.z.art === 'wasser' && l.haupt?.aktiv && liste.some(h => h.z.id === l.haupt.id && !h.haupt), alle = liste;
   liste = alle.filter(l => !dahinter(l)).flatMap(l => [l, ...alle.filter(u => dahinter(u) && u.haupt.id === l.z.id)]);
   const hoch = platz >= 1400, schmal = platz < 640, [g, b] = hoch ? [el('div', { className: 'gitter' }), 420] : gitter(n, platz, 270), W = b - 38, H = hoch ? Math.min(300, Math.min(1500, platz - 438) * 585 / 1016 / liste.length - 165) : W * .4;
-  g.append(...liste.map(l => verweis(l, 'zeile', kopf(l), schmal && l.da && el('div', { className: 'wert' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), schmal && l.da && el('div', { className: 'klein leise', textContent: spanne(l.a) }), schmal && l.vergleich && el('div', { className: 'klein leise', textContent: l.vergleich }), schmal && l.gestern && el('div', { className: 'klein leise', textContent: l.gestern }), art === 'haus' && aufteilung(l, liste), l.da ? [legende(l, '12 Monate:'), bild(linien(l, W, Math.max(92, hoch ? H : Math.min(175, H))))] : el('p', { className: 'klein leise', textContent: fehlt(l) }), fusszeile(l))));
+  g.append(...liste.map(l => verweis(l, 'zeile', kopf(l), schmal && l.da && el('div', { className: 'wert' }, tagwert(l.a.proTag), el('small', { textContent: ` ${l.z.einheit} pro Tag` })), schmal && l.da && el('div', { className: 'klein leise', textContent: spanne(l.a) }), schmal && vergleichsfeld(l), schmal && l.gestern && el('div', { className: 'klein leise', textContent: l.gestern }), art === 'haus' && aufteilung(l, liste), l.da ? [legende(l, '12 Monate:'), bild(linien(l, W, Math.max(92, hoch ? H : Math.min(175, H))))] : el('p', { className: 'klein leise', textContent: fehlt(l) }), fusszeile(l))));
   if (schmal) liste.forEach((l, i) => dahinter(l) && g.children[i].classList.add('dahinter'));
   return el('div', { className: 'hausansicht' + (hoch ? ' hoch' : '') }, el('div', { className: 'karte szenenkarte' }, bild(szene(liste, hoch, schmal, art))), g);
 }

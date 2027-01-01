@@ -4,6 +4,7 @@ import * as R from './rechnen.js';
 import * as K from './kosten.js';
 import { diagramm, erklaerung, verlauf } from './diagramm.js';
 import { symbol, symbolknopf } from './symbole.js';
+import { wettertext, wettersatz } from './uebersichten.js';
 
 export const ARTEN = { gas: 'Gas', wasser: 'Wasser', strom: 'Strom', sonstige: 'Sonstiges' };
 export const BAUTEN = { haus: 'Haus', wohnung: 'Wohnung', garten: 'Garten' };
@@ -126,7 +127,7 @@ export function wahl(name, moeglich, jetzt, tun) {
 
 const jahrVon = n => new Date(n * 864e5).getUTCFullYear();
 /** Punkte für ein Diagramm. quellen: [{ name, farbe, ist, soll }], soll ist die Prognose dazu. Mehrere Quellen werden gestapelt. */
-function punkte(quellen, a) {
+export function punkte(quellen, a) {
   const ist = quellen.flatMap(q => q.ist), alle = [...ist, ...quellen.flatMap(q => q.soll)];
   const roh = a.art === 'jahre' ? R.jahre(alle).map(j => ({ von: R.erster(j.jahr, 0), bis: R.erster(j.jahr + 1, 0), name: String(j.jahr), kurz: String(j.jahr) }))
     : (a.jahr === 'alle' ? R.alleMonate(alle) : R.monate([], a.jahr)).map(m => ({ von: R.erster(m.jahr, m.monat), bis: R.erster(m.jahr, m.monat + 1), jahr: m.jahr, monat: m.monat, name: `${MONATE[m.monat]} ${m.jahr}`, kurz: MONATE[m.monat].slice(0, 3) }));
@@ -181,18 +182,122 @@ export function verbrauch(z, a, neu) {
   const geld = ['bezug', 'einspeisung'].map(r => ({ name: r === 'bezug' ? 'Kosten' : 'Vergütung', richtung: r, roh: K.verbrauchVon(z, r) })).filter(r => K.inEuro(r.roh, z, r.richtung).length);
   if (geld.length) masse.push(['euro', '€']);
   const mass = masse.some(m => m[0] === a.mass) ? a.mass : 'menge', alle = mass === 'euro' ? geld : reihen(z).map(r => ({ ...r, roh: r.liste })), r = alle[a.reihe] ?? alle[0], einheit = masse.find(m => m[0] === mass)[1];
-  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh, 12, R.pause(z)) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
+  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh, 12, R.pause(z), z.heizzeiten) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
   if (!ist.length) teil.append(el('div', { className: 'kopf' }, el('h2', { textContent: r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch' }), schalter(r.richtung === 'einspeisung')), el('p', { className: 'leise', textContent: 'Für die Auswertung braucht es mindestens zwei Ablesungen.' }));
   else {
     const bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = (mass === 'euro' ? r.name : r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch') + (a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`);
     teil.append(...[el('div', { className: 'kopf' }, el('h2', { textContent: `${titel} in ${einheit === '€' ? 'Euro' : einheit}` }), schalter(r.richtung === 'einspeisung', { standwerk: mass === 'euro' ? Math.max(0, z.zaehlwerke.findIndex(w => w.richtung === r.richtung)) : Math.max(0, alle.indexOf(r) - alle.length + z.zaehlwerke.length) }),
       alle.length > 1 && el('select', { ariaLabel: 'Zählwerk', onchange: e => setzen({ reihe: +e.target.value }) }, alle.map((x, i) => el('option', { value: i, textContent: x.name, selected: x === r }))),
       bedienung, masse.length > 1 && wahl('Einheit', masse, mass, w => setzen({ mass: w, reihe: w !== 'euro' && mass !== 'euro' ? a.reihe : Math.max(0, (w === 'euro' ? geld : reihen(z)).findIndex(x => x.richtung === r.richtung)) })), prognoseknopf(a, setzen)),
-    diagramm(liste, { einheit, farbe, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie' }),
-    ...legende(liste, a, p), a.prognose && (p ? p.grob && el('p', { className: 'klein leise', textContent: GROB }) : el('p', { className: 'klein leise', textContent: 'Für eine Prognose braucht es Ablesungen über mindestens vier Wochen.' })),
+    diagramm(liste, { einheit, farbe, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie', heizzeiten: a.art === 'jahre' ? [] : z.heizzeiten }),
+    a.art !== 'jahre' && z.heizzeiten?.length > 0 && el('p', { className: 'klein legende' }, el('span', {}, el('span', { className: 'punkt heizung' }), 'Heizung eingeschaltet')), ...legende(liste, a, p), a.prognose && (p ? p.grob && el('p', { className: 'klein leise', textContent: GROB }) : el('p', { className: 'klein leise', textContent: 'Für eine Prognose braucht es Ablesungen über mindestens vier Wochen.' })),
     tabelle(liste.filter(x => x.tage + x.progTage), einheit)].filter(Boolean));
   }
   return teil;
+}
+
+/** Warmwasser und Heizung als geteilter Balken, geschätzt */
+export function aufteilungsbalken(t, einheit, titel) {
+  const ganz = t.warmwasser + t.heizung, b = el('div', { className: 'aufteilung', role: 'img', ariaLabel: `Warmwasser ${menge(t.warmwasser)}, Heizung ${menge(t.heizung)} ${einheit}` }, el('i'), el('i'));
+  b.firstChild.style.width = `${ganz ? t.warmwasser / ganz * 100 : 0}%`;
+  const wert = (name, w, klasse) => el('span', {}, el('span', { className: 'punkt ' + klasse }), `${name} `, el('b', { textContent: `${menge(w)} ${einheit}` }), ganz ? ` (${zahl(Math.round(w / ganz * 100))} %)` : '');
+  return el('div', { className: 'vblock' }, el('div', { className: 'klein leise', textContent: `${titel}, geschätzt aus der Zeit ohne Heizung` }), b, el('p', { className: 'klein legende' }, wert('Warmwasser', t.warmwasser, 'warmwasser'), wert('Heizung', t.heizung, 'gasheizung')));
+}
+/** Wann die Heizung an war. tun: { schalten(an), eintragen(heizzeit?), loeschen(heizzeit) }, was fehlt, geht hier nicht. */
+export function heizkarte(z, tun = {}, wartet) {
+  const l = [...z.heizzeiten ?? []].reverse(), an = l.some(h => !h.bis), raten = R.heizraten(K.verbrauchVon(z, 'bezug'), l);
+  const je = w => `${zahl(w, 2)} ${z.einheit} pro Tag`, liste = K.verbrauchVon(z, 'bezug'), ende = Math.max(...liste.map(s => s.bis)), teil = liste.length ? R.aufteilung(liste, l, ende - 365, ende) : null;
+  return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Heizzeiten' }), tun.schalten && !wartet && bildknopf('gas', an ? 'Ausgeschaltet …' : 'Eingeschaltet …', () => tun.schalten(!an)), tun.eintragen && bildknopf('plus', 'Nachtragen', () => tun.eintragen())),
+    wartet && el('p', { className: 'klein leise', textContent: 'Dein Eintrag wartet auf den PC.' }),
+    !l.length ? el('p', { className: 'leise', textContent: 'Trage ein, wann du die Heizung ein- und ausschaltest, auch für frühere Jahre. Meterizer berücksichtigt das beim Vergleich nach Wetter und in der Prognose.' })
+      : [el('p', { textContent: an ? `Eingeschaltet seit ${datum(l[0].ab)}.` : `Ausgeschaltet seit ${datum(l[0].bis)}.` }), (raten.an !== null || raten.aus !== null) && el('p', { className: 'klein leise', textContent: ['Durchschnitt:', [raten.an !== null && `eingeschaltet ${je(raten.an)}`, raten.aus !== null && `ausgeschaltet ${je(raten.aus)}`].filter(Boolean).join(', ')].join(' ') }),
+        teil && aufteilungsbalken(teil, z.einheit, teil.tage >= 365 ? 'Letzte 12 Monate' : `Letzte ${teil.tage} Tage`),
+        el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Ein' }), el('th', { textContent: 'Aus' }), el('th', { className: 'zahl', textContent: 'Tage' }), (tun.eintragen || tun.loeschen) && el('th', { ariaLabel: 'Ändern' }))),
+          el('tbody', {}, l.map(h => el('tr', {}, el('td', { textContent: datum(h.ab) }), el('td', { textContent: h.bis ? datum(h.bis) : 'läuft' }), el('td', { className: 'zahl', textContent: R.tagNr(h.bis ?? heute()) - R.tagNr(h.ab) }), tun.eintragen && el('td', { className: 'tun' }, symbolknopf('stift', 'Ändern', () => tun.eintragen(h)), symbolknopf('tonne', 'Löschen', () => tun.loeschen(h), 'gefahr'))))))]);
+}
+/** Datum des Schaltens abfragen. sichern(datum) liefert einen Fehlertext oder nichts. */
+export function heizDialog(an, sichern) {
+  const am = datumsfeld({ value: heute(), max: heute() });
+  dialog(an ? 'Heizung eingeschaltet' : 'Heizung ausgeschaltet', el('label', {}, an ? 'Eingeschaltet am' : 'Ausgeschaltet am', am), 'Speichern', () => am.value ? sichern(am.value) : 'Bitte ein gültiges Datum eingeben.');
+}
+
+/** Salz für die Enthärtungsanlage: Auswertung und jedes Nachfüllen mit Menge und Preis. alle: alle Zähler. tun: { eintragen(eintrag?), loeschen(eintrag) } */
+export function salzkarte(z, alle, tun = {}, unterwegs = 0) {
+  const l = [...z.salz ?? []].reverse(), kg = w => `${zahl(w, 2, 0)} kg`, summe = f => l.reduce((s, x) => s + (f(x) ?? 0), 0), ohne = l.filter(x => x.preis === null).length, r = l.length > 0 && R.salzlage(l, K.enthaertet(z, alle)), garten = K.dahinter(z, alle).length > 0;
+  const mehr = r && r.zuletzt && r.proM3 && r.zuletzt > r.proM3 * 1.3;
+  return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Salz' }), tun.eintragen && bildknopf('salz', 'Salz nachgefüllt …', () => tun.eintragen())),
+    unterwegs > 0 && el('p', { className: 'klein leise', textContent: unterwegs === 1 ? 'Ein Eintrag wartet auf den PC.' : `${unterwegs} Einträge warten auf den PC.` }),
+    !l.length ? el('p', { className: 'leise', textContent: 'Hast du eine Enthärtungsanlage? Dann halte hier fest, wann du wie viel Salz nachfüllst. Ab dem zweiten Nachfüllen schätzt Meterizer, wann es wieder so weit ist.' })
+      : [el('p', {}, 'Insgesamt nachgefüllt: ', el('b', { textContent: kg(summe(x => x.kg)) }), ohne < l.length && ` für ${euro(summe(x => x.preis))}`, ` seit ${datum(l.at(-1).datum)}`, ohne > 0 && ohne < l.length && ` (${ohne === 1 ? 'ein Eintrag' : `${ohne} Einträge`} ohne Preis)`),
+        r.naechstes && el('p', {}, 'Nächstes Nachfüllen: ', el('b', { textContent: `etwa ${datum(r.naechstes)}` }), el('span', { className: 'klein leise', textContent: `, geschätzt ${r.genau ? 'aus deinem Wasserverbrauch' : 'aus den bisherigen Abständen'}` })),
+        r.proM3 && el('p', {}, 'Salz je m³ Wasser: ', el('b', { textContent: `${zahl(r.proM3, 2)} kg` }), r.zuletzt && `, zuletzt ${zahl(r.zuletzt, 2)} kg`, garten && el('span', { className: 'klein leise', textContent: ', ohne Gießwasser' })),
+        mehr && el('p', { className: 'warnung', textContent: 'Zuletzt hat die Anlage deutlich mehr Salz je m³ gebraucht als im Schnitt. Prüfe die Einstellung der Anlage und die eingetragenen Mengen.' }),
+        el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Jahr' }), el('th', { className: 'zahl', textContent: 'Menge' }), el('th', { className: 'zahl', textContent: 'Kosten' }))),
+          el('tbody', {}, r.jahre.map(j => el('tr', {}, el('td', { textContent: j.jahr }), el('td', { className: 'zahl', textContent: kg(j.kg) }), el('td', { className: 'zahl' }, j.preis === null ? 'ohne Preis' : euro(j.preis), j.preis !== null && j.ohne > 0 && el('div', { className: 'klein leise', textContent: `${j.ohne === 1 ? 'ein Eintrag' : `${j.ohne} Einträge`} ohne Preis` })))))),
+        el('details', {}, el('summary', { textContent: `Alle Einträge (${l.length})` }), el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Datum' }), el('th', { className: 'zahl', textContent: 'Menge' }), el('th', { className: 'zahl', textContent: 'Preis' }), tun.loeschen && el('th', { ariaLabel: 'Ändern' }))),
+          el('tbody', {}, l.map(x => el('tr', {}, el('td', {}, datum(x.datum), x.notiz && el('div', { className: 'klein leise', textContent: x.notiz })), el('td', { className: 'zahl', textContent: kg(x.kg) }), el('td', { className: 'zahl', textContent: x.preis === null ? '' : euro(x.preis) }), tun.loeschen && el('td', { className: 'tun' }, symbolknopf('stift', 'Ändern', () => tun.eintragen(x)), symbolknopf('tonne', 'Löschen', () => tun.loeschen(x), 'gefahr')))))))]);
+}
+/** Ein Nachfüllen abfragen. sichern({ datum, kg, preis, notiz }) liefert einen Fehlertext oder nichts. Ohne x ist die letzte Menge vorbelegt. */
+export function salzDialog(z, x, sichern) {
+  const am = datumsfeld({ value: x?.datum ?? heute(), max: heute() }), text = w => w == null ? '' : String(w).replace('.', ','), feld = (w, p) => el('input', { inputMode: 'decimal', autocomplete: 'off', value: text(w), placeholder: p }), kg = feld(x?.kg ?? z.salz?.at(-1)?.kg, 'zum Beispiel 25'), preis = feld(x?.preis, 'freiwillig'), notiz = el('input', { maxLength: 200, value: x?.notiz ?? '', placeholder: 'freiwillig' });
+  dialog(x ? 'Nachfüllen ändern' : 'Salz nachgefüllt', [el('label', {}, 'Datum', am), el('div', { className: 'felder' }, el('label', {}, 'Menge in kg', kg), el('label', {}, 'Preis dafür in €', preis)), el('label', {}, 'Notiz', notiz)], 'Speichern', () => sichern({ datum: am.value, kg: kg.value, preis: preis.value, notiz: notiz.value }));
+}
+
+/** Warum der Vergleich bei gleichem Wetter nicht geht, und was hilft */
+function wetterhindernis({ grund, seite }, zeiten) {
+  const wo = zeiten[seite].map(datum).join(' bis ');
+  return { ablesung: `Für ${wo} gibt es keine Ablesungen. Hast du ältere Stände, trage sie nach oder lies sie am PC als CSV ein.`,
+    abstand: `Rund um ${wo} liegen die Ablesungen mehr als 70 Tage auseinander. Wie viel Gas davon in diesen Zeitraum fällt, lässt sich nicht sagen. Ein Stand nahe am Anfang und am Ende des Zeitraums hilft.`,
+    temperatur: `Für ${wo} fehlen noch Temperaturen. Meterizer holt sie am PC, sobald er mit dem Internet verbunden ist.`,
+    kurz: `Für ${wo} gibt es erst für weniger als 14 Tage Ablesungen. Das ist zu wenig für einen Vergleich.`,
+    warm: `Vom Zeitraum ${wo} gibt es kaum Tage mit Heizwetter. Dann sagt das Wetter nichts über den Verbrauch.`, nichts: `Im Zeitraum ${wo} wurde kein Gas verbraucht.` }[grund];
+}
+/** Gas: derselbe Vergleich, als wäre es in beiden Zeiträumen gleich kalt gewesen */
+function wetterblock(z, ...zeiten) {
+  if (!z.temperaturen) return el('p', { className: 'klein leise', textContent: 'Tipp: Trägst du am PC unter „Konfiguration“, „Wetterdaten“ einen Ort ein, rechnet Meterizer das Wetter heraus.' });
+  const x = R.wetterlage(K.verbrauchVon(z, 'bezug'), z.temperaturen, ...zeiten.map(([von, bis]) => [R.tagNr(von), R.tagNr(bis) + 1]), z.heizzeiten), w = !x.grund && x;
+  return el('div', { className: 'vblock wetter' }, el('div', { className: 'vkopf' }, el('h3', { textContent: 'Bei gleichem Wetter' }), w && el('b', { textContent: wettertext(w) })), el('p', { className: 'klein leise', textContent: w ? `${wettersatz(w).split(' Bei gleichem')[0]}${w.sockel > 0 ? ' Gas, das auch ohne Heizen anfällt, zum Beispiel für Warmwasser, ist berücksichtigt.' : ''} Temperaturen: Open-Meteo.com` : wetterhindernis(x, zeiten) }));
+}
+
+/** Zwei frei wählbare Zeiträume vergleichen. a merkt sich nur, was von Hand gewählt wurde, sonst wandert die Vorbelegung mit. */
+export function zeitvergleich(z, a) {
+  const quellen = reihen(z).map(r => ({ name: r.name, liste: r.liste, einheit: z.einheit, richtung: r.richtung }));
+  if (quellen.length === 1) quellen[0].name = quellen[0].richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch';
+  const enden = quellen.flatMap(q => q.liste.map(s => s.bis));
+  if (!enden.length) return null;
+  if (z.art === 'gas' && z.faktoren.length) quellen.push({ name: 'Energie', liste: R.inKwh(quellen[0].liste, z.faktoren), einheit: 'kWh', richtung: 'bezug' });
+  for (const [richtung, name] of [['bezug', 'Kosten'], ['einspeisung', 'Vergütung']]) { const liste = K.inEuro(K.verbrauchVon(z, richtung), z, richtung); if (liste.length) quellen.push({ name, liste, einheit: '€', richtung }); }
+  const ende = R.alsDatum(Math.max(...enden)), jahr = +heute().slice(0, 4), frisch = Math.max(...enden) - R.erster(jahr, 0), vorgabe = frisch < 7 ? 'letztes' : 'jahr', v = a.vergleich ??= {};
+  const zeiten = () => { if (v.a) return [v.a, v.b ?? R.jahrFrueher(v.a)]; const [x, y] = R.zeitvorlage(v.art ?? vorgabe, ende, heute()); return [x, v.b ?? y]; };
+  const oben = el('div'), unten = el('div'), felder = zeiten().map(t => t.map(d => datumsfeld({ value: d })));
+  const wert = (q, w) => q.einheit === '€' ? euro(w) : `${menge(w)} ${q.einheit}`, spanneText = ([x, y]) => `${datum(x)} bis ${datum(y)}`;
+  const block = (q, [za, zb]) => {
+    const g = R.gegenueber(q.liste, za, zb), mass = t => g.gleichLang ? t.menge : t.proTag ?? 0, groesste = Math.max(mass(g.a), mass(g.b)) || 1, p = Math.round(g.prozent), farbe = q.richtung === 'einspeisung' ? 'einspeisung' : z.art;
+    const balken = (t, zeit, klasse) => el('div', { className: 'vbalken' }, el('div', { className: 'klein leise', textContent: spanneText(zeit) }), el('div', { className: 'vspur' }, (() => { const b = el('i', { className: klasse }); b.style.width = `${Math.max(0, mass(t)) / groesste * 100}%`; b.style.setProperty('--f', `var(--${farbe})`); return b; })()),
+      el('div', {}, t.tage ? [el('b', { textContent: wert(q, t.menge) }), el('span', { className: 'klein leise', textContent: ` ${q.einheit === '€' ? euro(t.proTag) : `${zahl(t.proTag, t.proTag < 10 ? 2 : 1)} ${q.einheit}`} pro Tag${t.tage < t.ganz ? `, Werte für ${t.tage} von ${t.ganz} Tagen` : ''}` })] : el('span', { className: 'leise', textContent: 'Keine Werte' })));
+    return el('div', { className: 'vblock' }, el('div', { className: 'vkopf' }, el('h3', { textContent: q.name }), g.prozent !== undefined && el('b', { textContent: p ? `${zahl(Math.abs(p))} % ${p > 0 ? 'mehr' : 'weniger'}` : 'gleich viel' })), balken(g.a, za, 'eins'), balken(g.b, zb, 'zwei'));
+  };
+  const stellen = () => {
+    const [za, zb] = zeiten(), art = v.a || v.b ? 'eigen' : v.art ?? vorgabe, heil = t => t.every(d => d && d >= '1990') && t[0] <= t[1];
+    oben.replaceChildren(wahl('Vorbelegung', [['jahr', String(jahr)], ['letztes', String(jahr - 1)], ['zwoelf', '12 Monate'], ...art === 'eigen' ? [['eigen', 'Eigene']] : []], art, x => { if (x === 'eigen') return; for (const k of ['a', 'b', 'art']) delete v[k]; v.art = x; fuellen(); stellen(); }));
+    if (!heil(za) || !heil(zb)) { unten.replaceChildren(el('p', { className: 'leise', textContent: 'Gib bei beiden Zeiträumen ein gültiges Datum für „von“ und „bis“ ein. „Von“ darf nicht nach „bis“ liegen.' })); return; }
+    const alle = quellen.map(q => R.gegenueber(q.liste, za, zb));
+    unten.replaceChildren(...[art === 'letztes' && !v.art && el('p', { className: 'klein leise', textContent: `Für ${jahr} gibt es noch zu wenige Werte, deshalb ist ${jahr - 1} vorbelegt.` }), ...quellen.map(q => block(q, [za, zb])),
+      z.art === 'gas' && wetterblock(z, za, zb),
+      alle.some(g => g.a.tage && g.b.tage && !g.gleichLang) && el('p', { className: 'klein leise', textContent: 'Die Zeiträume haben verschieden viele Tage mit Werten. Balken und Prozent vergleichen deshalb den Durchschnitt pro Tag.' }),
+      alle.some(g => [g.a, g.b].some(t => t.tage && !t.genau)) && el('p', { className: 'klein leise', textContent: 'Wurde an den Grenzen nicht abgelesen, ist der Verbrauch zwischen den Ablesungen gleichmäßig verteilt.' })].filter(Boolean));
+  };
+  const fuellen = () => zeiten().forEach((t, i) => t.forEach((d, k) => { felder[i][k].value = d; }));
+  felder.forEach((paar, i) => paar.forEach(f => { for (const e of ['input', 'change']) f.addEventListener(e, () => {
+    const neu = paar.map(x => x.value), alt = zeiten()[i];
+    if (neu.join() === alt.join()) return;
+    v[i ? 'b' : 'a'] = neu;
+    if (!i && !v.b && neu.every(Boolean)) R.jahrFrueher(neu).forEach((d, k) => { felder[1][k].value = d; });      // der zweite Zeitraum folgt, bis er selbst geändert wird
+    stellen();
+  }); }));
+  stellen();
+  const gruppe = (titel, paar) => el('div', { className: 'vzeit', role: 'group', ariaLabel: titel }, el('b', { className: 'klein', textContent: titel }), ...['von', 'bis'].map((n, k) => el('div', { className: 'vfeld' }, el('span', { className: 'klein leise', textContent: n }), paar[k])));
+  return el('section', { className: 'karte zeitvergleich' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Zeiträume vergleichen' }), oben), el('div', { className: 'vzeiten' }, gruppe('Zeitraum 1', felder[0]), gruppe('Zeitraum 2', felder[1])), unten);
 }
 
 // ---------------------------------------------------------------- Kosten
@@ -250,7 +355,7 @@ export function preise(z, tun) {
   const ein = z.zaehlwerke.some(w => w.richtung === 'einspeisung'), tat = (tabelle, oeffnen, x) => tun && el('td', { className: 'tun' }, symbolknopf('stift', 'Ändern', () => oeffnen(x)), symbolknopf('tonne', 'Löschen', () => tun.loeschen(tabelle, x), 'gefahr')), kopf = (...t) => el('thead', {}, el('tr', {}, t.map(([x, k]) => el('th', { textContent: x, className: k ?? '' })), tun && el('th', { ariaLabel: 'Ändern' })));
   const wasser = z.art === 'wasser', kwhFehlt = z.einheit !== 'kWh' && !z.faktoren.length && z.tarife.some(t => t.je === 'kWh');
   return [el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Preise' }), tun && bildknopf('plus', 'Preis eintragen', () => tun.tarif())),
-    kwhFehlt && el('p', { className: 'warnung', textContent: 'Der Preis gilt je kWh. Trage noch Brennwert und Zustandszahl ein, dann kann Meterizer die Kosten berechnen.' }),
+    kwhFehlt && el('p', { className: 'warnung', textContent: `Der Preis gilt je kWh. Trage noch ${z.umrechnung?.length ? 'den Brennwert' : 'Brennwert und Zustandszahl'} ein, dann kann Meterizer die Kosten berechnen.` }),
     !z.tarife.length ? el('p', { className: 'leise', textContent: tun ? `Mit ${wasser ? 'den Preisen für Frischwasser und Abwasser' : 'Arbeitspreis und Grundpreis'} von deiner Rechnung berechnet Meterizer die Kosten.` : 'Preise trägst du am PC ein.' })
       : el('table', {}, kopf(['Gültig ab'], ...ein ? [['Für']] : [], ...z.tarife.some(t => t.anbieter) ? [['Anbieter']] : [], [wasser ? 'Frischwasser' : 'Arbeitspreis', 'zahl'], ...wasser ? [['Abwasser', 'zahl']] : [], ['Grundpreis', 'zahl']), el('tbody', {}, [...z.tarife].reverse().map(t => el('tr', {}, el('td', { textContent: datum(t.ab) }), ein && el('td', { textContent: t.richtung === 'bezug' ? 'Bezug' : 'Einspeisung' }), z.tarife.some(x => x.anbieter) && el('td', { textContent: t.anbieter }), el('td', { className: 'zahl', textContent: jeEinheit(t) }), wasser && el('td', { className: 'zahl', textContent: t.abwasser ? jeEinheit({ je: t.je, preis: t.abwasser }) : '' }), el('td', { className: 'zahl', textContent: t.grund ? `${euro(t.grund)} im ${t.grund_je === 'monat' ? 'Monat' : 'Jahr'}` : '' }), tat('tarif', tun?.tarif, t)))))),
   (tun || z.zahlungen.length > 0) && el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Abschläge und Zahlungen' }), tun && bildknopf('plus', 'Zahlung eintragen', () => tun.zahlung())),
@@ -262,7 +367,7 @@ export function preise(z, tun) {
 /** Hinweis, was für die Kosten eines Zählers noch fehlt, oder '' */
 const fehltZuKosten = z => ({ stand: 'Die Preise sind eingetragen. Für die Kosten fehlt noch eine zweite Ablesung, erst daraus ergibt sich ein Verbrauch. Du kannst auch einen älteren Stand nachtragen.',
   datum: `Der Preis gilt erst ab ${datum(z.tarife.filter(t => t.richtung === 'bezug').map(t => t.ab).sort()[0] ?? '')}, seitdem ist noch kein Verbrauch bekannt. Galt er schon früher, ändere am PC „Gültig ab“. Sonst erscheinen die Kosten nach der nächsten Ablesung.`,
-  faktor: 'Der Preis gilt je kWh. Trage am PC beim Zähler noch Brennwert und Zustandszahl ein.' }[K.hindernis(z)] ?? '');
+  faktor: `Der Preis gilt je kWh. Trage am PC beim Zähler noch ${z.umrechnung?.length ? 'den Brennwert' : 'Brennwert und Zustandszahl'} ein.` }[K.hindernis(z)] ?? '');
 
 export function kostenseite(zaehler, a, neu) {
   const mit = K.selbststaendig(zaehler).map(z => ({ z, ist: K.inEuro(K.verbrauchVon(z, 'bezug'), z) })).filter(x => x.ist.length), setzen = w => { Object.assign(a, w); neu(); };
@@ -270,7 +375,7 @@ export function kostenseite(zaehler, a, neu) {
   if (!mit.length && hinweise) return [hinweise];
   if (!mit.length) return [el('section', { className: 'karte' }, el('h2', { textContent: 'Noch keine Kosten' }), el('p', { textContent: 'Öffne am PC einen Zähler in der Übersicht und trage unter „Preise“ Arbeitspreis und Grundpreis ein. Danach siehst du hier die Kosten aller Zähler zusammen.' }))];
   a.art ??= 'monate';
-  const quellen = mit.map(({ z, ist }) => { const p = a.prognose ? R.prognose(K.verbrauchVon(z, 'bezug')) : null; return { name: voll(z), farbe: z.art, ist, soll: p ? K.inEuro(p.liste, z) : [] }; }), bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = `Kosten${a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`}`;
+  const quellen = mit.map(({ z, ist }) => { const p = a.prognose ? R.prognose(K.verbrauchVon(z, 'bezug'), 12, [], z.heizzeiten) : null; return { name: voll(z), farbe: z.art, ist, soll: p ? K.inEuro(p.liste, z) : [] }; }), bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = `Kosten${a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`}`;
   const zeilen = mit.map(({ z }) => ({ z, r: K.abrechnung(z, heute()) })), offen = zaehler.flatMap(u => { const h = u.art === 'wasser' && zaehler.find(x => x.id === u.haupt_id); return h ? K.erstattungen(u, h).filter(r => r.gebuehr).map(r => ({ u, h, r })) : []; });
   return [el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: `${titel} in Euro` }), bedienung, prognoseknopf(a, setzen)), diagramm(liste, { einheit: '€', farbe: mit[0].z.art, titel, breite: breite(), linie: a.form === 'linie' }),
       a.form !== 'linie' && mit.length > 1 && el('p', { className: 'klein legende' }, mit.map(({ z }) => el('span', {}, el('span', { className: 'punkt', farbe: z.art }), voll(z)))), ...legende(liste, a, a.prognose), tabelle(liste.filter(x => x.tage + x.progTage), '€')),
