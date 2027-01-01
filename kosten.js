@@ -13,7 +13,7 @@ export function inEuro(liste, z, richtung = 'bezug') {
     return teil.flatMap(s => {
       const erg = [];
       for (let j = jahrDavon(s.von); neujahr(j) < s.bis; j++) erg.push(...ausschnitt([s], neujahr(j), neujahr(j + 1)).map(a => {
-        const arbeit = a.menge * x.preis, grund = x.grund * (x.grund_je === 'monat' ? 12 : 1) * (a.bis - a.von) / (neujahr(j + 1) - neujahr(j));
+        const arbeit = a.menge * (x.preis + (x.abwasser || 0)), grund = x.grund * (x.grund_je === 'monat' ? 12 : 1) * (a.bis - a.von) / (neujahr(j + 1) - neujahr(j));
         return { von: a.von, bis: a.bis, menge: arbeit + grund, arbeit, grund };
       }));
       return erg;
@@ -38,6 +38,11 @@ export function zahlungen(z, von, bis) {
   return erg.filter(x => x.tag >= von && x.tag < bis).sort((a, b) => a.tag - b.tag);
 }
 
+/** Zähler, die hinter diesem sitzen und deren Verbrauch er mitzählt */
+export const dahinter = (z, alle) => alle.filter(x => x.haupt_id === z.id);
+/** Zähler, deren Verbrauch in keinem anderen steckt. Nur sie dürfen zusammengezählt werden. */
+export const selbststaendig = alle => alle.filter(z => !alle.some(h => h.id === z.haupt_id));
+
 const beginn = (z, jahr) => tagNr(`${jahr}-${z.abrechnung || '01-01'}`);
 /** Jahr, in dem das Abrechnungsjahr mit diesem Tag begonnen hat */
 export const abrechnungsjahr = (z, tag) => { const j = jahrDavon(tag); return beginn(z, j) <= tag ? j : j - 1; };
@@ -56,6 +61,21 @@ export function abrechnung(z, heute, jahr) {
   return { jahr, jetzt, von: alsDatum(von), bis: alsDatum(bis - 1), bisher: k.menge, bekanntBis: k.tage ? alsDatum(Math.min(ende, bis) - (ende < bis ? 0 : 1)) : null, prognose: v.menge, prognoseTage: v.tage, grob: !!p?.grob, erwartet, arbeit: teil('arbeit'), grund: teil('grund'), fehlt,
     bezahlt: geld(bezahlt), abschlaege: geld(termine), termine: termine.length, offen, ergebnis: geld(termine) - erwartet, vorschlag: offen > 0 && !fehlt ? Math.max(0, (erwartet - geld(bezahlt)) / offen) : null,
     verguetung: ein.length && z.tarife.some(t => t.richtung === 'einspeisung') ? zeitraum(inEuro(ein, z, 'einspeisung'), von, bis).menge : null };
+}
+
+/** Abwassergebühr für Wasser, das nicht ins Abwasser fließt, in einem Abrechnungsjahr des Hauptzählers. prognose: was nach der letzten Ablesung noch zu erwarten ist. */
+export function erstattung(z, haupt, jahr) {
+  const liste = verbrauchVon(z, 'bezug'), von = beginn(haupt, jahr), bis = beginn(haupt, jahr + 1), ein = z.einreichungen?.find(x => x.jahr === jahr) ?? null;
+  const ende = liste.length ? Math.max(...liste.map(s => s.bis)) : 0, p = liste.length && bis > ende ? prognose(liste, Math.ceil((bis - ende) / 28) + 1)?.liste ?? [] : [];
+  const gebuehr = { ...haupt, tarife: haupt.tarife.filter(t => t.richtung === 'bezug').map(t => ({ ...t, preis: t.abwasser || 0, abwasser: 0, grund: 0 })) }, wert = l => zeitraum(inEuro(l, gebuehr), von, bis).menge;
+  const m = zeitraum(liste, von, bis), betrag = wert(liste);
+  return { jahr, von: alsDatum(von), bis: alsDatum(bis - 1), menge: m.menge, tage: m.tage, betrag, erwartet: betrag + wert(p), fertig: ende >= bis, gebuehr: gebuehr.tarife.some(t => t.preis > 0), ein };
+}
+/** Alle Abrechnungsjahre mit Verbrauch oder Einreichung, neuestes zuerst */
+export function erstattungen(z, haupt) {
+  const liste = verbrauchVon(z, 'bezug'), jahre = new Set((z.einreichungen ?? []).map(x => x.jahr));
+  if (liste.length) for (let j = abrechnungsjahr(haupt, Math.min(...liste.map(s => s.von))); j <= abrechnungsjahr(haupt, Math.max(...liste.map(s => s.bis)) - 1); j++) jahre.add(j);
+  return [...jahre].sort((a, b) => b - a).map(j => erstattung(z, haupt, j));
 }
 
 /** Abrechnungsjahre zur Auswahl, neuestes zuerst: ab dem ersten Preis bis zum nächsten Jahr */

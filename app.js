@@ -1,10 +1,17 @@
 import { $, el, zahl, datum, melden, dialog } from './grund.js';
-import { knopf, werkname, wahl, ablesen, verbrauch, abrechnung, preise, kostenseite, staendeliste, symbolwahl } from './ansichten.js';
+import { knopf, bildknopf, urheber, werkname, wahl, ablesen, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl } from './ansichten.js';
 import { uebersichtZeigen, uebersichtwahl, THEMEN, themaStellen } from './uebersichten.js';
 import { pruefen, geraet } from './pruefen.js';
 import * as D from './dropbox.js';
 import * as T from './tresor.js';
 import * as L from './speicher.js';
+import { symbol as zeichen, symbolknopf } from './symbole.js';
+import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
+import { vorhalten } from './lesen.js';
+
+const GEBAUT = '01.01.2027, 13:51';                                // setzt paket.sh
+const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
+const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
 let box, schluessel, tresor, daten, ausgang = [], stand = { laeuft: false, fehler: '', neu: false };
 const ansicht = {};
@@ -25,7 +32,8 @@ const symbole = neu => symbolwahl([['dunkel', bild('dunkel')], ['hell', bild('he
 
 function startseite(titel, ...teile) {
   $('leiste').hidden = true;
-  $('seite').replaceChildren(el('div', { className: 'start' }, el('img', { src: bild(symbol), alt: '', width: 84, height: 84 }), el('h1', { textContent: titel }), teile, el('p', { id: 's-fehler', className: 'fehler', role: 'alert' })));
+  $('seite').style.maxWidth = '';
+  $('seite').replaceChildren(el('div', { className: 'start' }, el('img', { src: bild(symbol), alt: '', width: 84, height: 84 }), el('h1', { textContent: titel }), teile, el('p', { id: 's-fehler', className: 'fehler', role: 'alert' }), urheber(GEBAUT)));
 }
 const startfehler = e => { $('s-fehler').textContent = e.message; };
 /** Knopf, der während der Arbeit gesperrt ist und Fehler darunter zeigt */
@@ -33,8 +41,8 @@ const tatknopf = (text, tun, klasse = 'haupt') => { const b = knopf(text, async 
 
 function installieren() {
   startseite('Auf den Home-Bildschirm', absatz('So läuft Meterizer im Vollbild und behält seine Daten. Wähle zuerst das Symbol, später lässt es sich auf dem Home-Bildschirm nicht mehr ändern.'), symbole(installieren),
-    schritte('Tippe in Safari auf „Teilen“. Je nach iOS-Fassung steckt es hinter den drei Punkten.', 'Wähle „Zum Home-Bildschirm“ und bestätige.', 'Öffne Meterizer dort und mach in der App weiter.'),
-    knopf('Hier im Browser fortfahren', () => anmelden()));
+    schritte('Tippe in Safari auf „Teilen“. Je nach iOS-Fassung steckt es hinter den drei Punkten.', 'Wähle „Zum Home-Bildschirm“ und bestätige.', 'Öffne „Meterizer iOS“ dort und mach in der App weiter.'),
+    knopf(schluessel ? 'Zurück' : 'Hier im Browser fortfahren', () => schluessel ? (($('leiste').hidden = false), zeigen()) : anmelden()));
 }
 
 async function anmelden(meldung = '') {
@@ -93,7 +101,7 @@ function passwortFragen(neu) {
     await oeffnen();
   });
   const f = el('form', { onsubmit: e => { e.preventDefault(); los.click(); } }, el('label', {}, 'Passwort vom PC', pw), los);
-  startseite(neu ? 'Neues Passwort' : 'Meterizer', absatz(neu ? 'Am PC wurde das Passwort geändert. Gib das neue einmal ein.' : 'Gib einmal das Passwort ein, das du am PC unter „iPhone“ festgelegt hast.'), f);
+  startseite(neu ? 'Neues Passwort' : 'Meterizer iOS', absatz(neu ? 'Am PC wurde das Passwort geändert. Gib das neue einmal ein.' : 'Gib einmal das Passwort ein, das du am PC unter „iPhone“ festgelegt hast.'), f);
   pw.focus();
 }
 
@@ -124,6 +132,7 @@ async function abgleichen() {
     await L.schreiben('werte', 'geholt', Date.now());
     if (await quittieren()) await senden();
     stand.fehler = '';
+    modelleHolen();
   } catch (e) {
     if (e instanceof T.PasstNicht || e instanceof D.Fehlt) wohin = weiterPruefen;
     else if (e instanceof D.NeuAnmelden) wohin = () => anmelden('Die Verbindung zu Dropbox ist abgelaufen. Bitte verbinde die App neu. Eingetragene Stände bleiben erhalten.');
@@ -135,6 +144,16 @@ async function abgleichen() {
   zeigenWennFrei();
   if (noch) abgleichen();
 }
+
+/** Die Texterkennung einmal im Hintergrund laden, danach geht das Ablesen auch ohne Empfang. */
+let modelle = 'fehlt';
+async function modelleHolen() {
+  if (modelle !== 'fehlt') return;
+  modelle = 'laedt';
+  try { await vorhalten(); modelle = 'da'; } catch { modelle = 'fehlt'; }
+  const p = $('modelle'); if (p) p.textContent = modelltext();
+}
+const modelltext = () => ({ da: 'Die Texterkennung ist geladen und funktioniert auch ohne Empfang.', laedt: 'Die Texterkennung wird geladen, einmalig rund 28 MB …', fehlt: 'Die Texterkennung ist noch nicht geladen. Das passiert von selbst beim nächsten Abgleich.' })[modelle];
 
 /** Passt der Inhalt nicht zum Schlüssel, gab es am PC ein neues Passwort oder der Abgleich wurde dort ausgeschaltet. */
 async function weiterPruefen() {
@@ -191,28 +210,36 @@ function zaehler() {
 // ---------------------------------------------------------------- Ansichten
 
 const wann = t => { const d = new Date(t), h = d.toDateString() === new Date().toDateString(); return (h ? 'heute' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })) + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr'; };
-function knopfStand() { const b = $('b-neu'); if (b) { b.disabled = stand.laeuft; b.textContent = stand.laeuft ? 'Gleicht ab …' : 'Aktualisieren'; } }
+function knopfStand() { const b = $('b-neu'); if (b) { b.disabled = stand.laeuft; b.classList.toggle('dreht', stand.laeuft); } }
 const lage = () => stand.fehler ? el('p', { className: 'warnung', role: 'status', textContent: stand.fehler }) : null;
 const problem = a => a.fehler || a.frage;
 
+/** Auf dem iPad den Platz nutzen. Das Haus wird nur so breit, dass auch die Karten darunter noch auf den Bildschirm passen. */
+const uebersichtbreite = () => Math.min(innerWidth, uebersichtart === 'haus' ? Math.min(1400, Math.max(760, (innerHeight - 540) / .413)) : 1400);
 function uebersicht(liste) {
-  const b = knopf('', abgleichen);
+  const b = symbolknopf('neu', 'Aktualisieren', abgleichen), aktiv = liste.filter(z => z.aktiv);
   b.id = 'b-neu';
-  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), b), lage(), hinweisOffen(),
-    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, Math.min(760, innerWidth) - 32) : absatz('Lege am PC zuerst deine Zähler an.'),
+  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), b), lage(), hinweisOffen(),
+    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32) : absatz('Lege am PC zuerst deine Zähler an.'),
     stand.geholt && absatz(`Zuletzt aktualisiert: ${wann(stand.geholt)}`, 'klein leise')];
 }
 const hinweisOffen = () => ausgang.some(problem) ? el('a', { className: 'warnung', href: '#ablesen', style: 'display:block;text-decoration:none', textContent: 'Der PC konnte einen Stand nicht übernehmen. Tippe hier, um ihn zu prüfen.' }) : null;
 
+/** Stand prüfen und für den PC vormerken. Antwort wie am PC: { ok }, { fehler } oder { frage }. */
+async function sichern({ werk, zaehlwerk_id, ...d }) {
+  const z = zaehler().find(z => z.zaehlwerke.some(w => w.id === werk.id)), w = z?.zaehlwerke.find(w => w.id === werk.id);
+  if (!w) return { fehler: 'Diesen Zähler gibt es am PC nicht mehr.' };
+  const r = pruefen(z, w, d);
+  if (!('ok' in r)) return r;
+  await eintragen({ werk: w.kennung, datum: d.datum, wert: r.ok, trotzdem: !!d.trotzdem, ueberlauf: r.ueberlauf });
+  return { ok: 1 };
+}
+const fotografiert = (z, w, datei) => aufnehmen(z, w, datei, sichern, () => { zeigenWennFrei(); abgleichen(); });
+
 function ablesenSeite(liste) {
   const teile = [el('div', { className: 'kopf' }, el('h1', { textContent: 'Ablesen' })), lage()];
   if (ausgang.some(problem)) teile.push(unterwegs(ausgang.filter(problem), 'Bitte prüfen'));
-  teile.push(liste.some(z => z.aktiv) ? ablesen(liste, async ({ werk, zaehlwerk_id, ...d }) => {
-    const z = zaehler().find(z => z.zaehlwerke.some(w => w.id === werk.id)), w = z.zaehlwerke.find(w => w.id === werk.id), r = pruefen(z, w, d);
-    if (!('ok' in r)) return r;
-    await eintragen({ werk: w.kennung, datum: d.datum, wert: r.ok, trotzdem: !!d.trotzdem, ueberlauf: r.ueberlauf });
-    return { ok: 1 };
-  }, gut => { if (gut) abgleichen(); zeigenWennFrei(); }) : absatz(daten ? 'Lege am PC zuerst deine Zähler an.' : 'Noch keine Daten vom PC.'));
+  teile.push(liste.some(z => z.aktiv) ? ablesen(liste, sichern, gut => { if (gut) abgleichen(); zeigenWennFrei(); }, (z, w) => [fotofeld(true, `${werkname(z, w)}: Foto aufnehmen`, f => fotografiert(z, w, f)), fotofeld(false, `${werkname(z, w)}: vorhandenes Foto wählen`, f => fotografiert(z, w, f))]) : absatz(daten ? 'Lege am PC zuerst deine Zähler an.' : 'Noch keine Daten vom PC.'));
   const offen = ausgang.filter(a => !problem(a));
   if (offen.length) teile.push(unterwegs(offen, 'Unterwegs zum PC'));
   return teile;
@@ -239,18 +266,21 @@ function unterwegs(liste, titel) {
 }
 
 function einzeln(z) {
-  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)), verbrauch(z, ansicht[z.id] ??= {}, zeigen), abrechnung(z, ansicht[z.id], zeigen), ...z.tarife.length || z.zahlungen.length ? preise(z) : [], staendeliste(z),
+  const haupt = daten.zaehler.find(h => h.id === z.haupt_id);
+  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z),
     absatz('Stände, Preise und Abschläge änderst du am PC.', 'klein leise')];
 }
 
-function mehr() {
-  return [el('div', { className: 'kopf' }, el('h1', { textContent: 'Mehr' })),
+function einstellungen() {
+  return [el('div', { className: 'kopf' }, el('h1', { textContent: 'Einstellungen' })),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Abgleich' }), lage(), absatz(stand.geholt ? `Zuletzt aktualisiert: ${wann(stand.geholt)}` : 'Noch nicht abgeglichen.'), daten && absatz(`Letzte Änderung am PC: ${wann(daten.zeit)}`),
-      absatz('Neue Stände gehen verschlüsselt in deine Dropbox. Der PC übernimmt sie, sobald Meterizer dort läuft.', 'klein leise'), Object.assign(knopf('', abgleichen), { id: 'b-neu' })),
+      absatz('Neue Stände gehen verschlüsselt in deine Dropbox. Der PC übernimmt sie, sobald Meterizer dort läuft.', 'klein leise'), Object.assign(bildknopf('neu', 'Aktualisieren', abgleichen), { id: 'b-neu' })),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Übersicht' }), uebersichtwahl(uebersichtart, async art => { uebersichtart = art; zeigen(); await L.schreiben('werte', 'uebersicht', art); })),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Design' }), el('p', {}, wahl('Design', THEMEN, thema, async art => { themaStellen(thema = art); zeigen(); await L.schreiben('werte', 'thema', art); }))),
     el('section', { className: 'karte' }, el('h2', { textContent: 'Symbol in der App' }), symbole(zeigen), absatz('Auf dem Home-Bildschirm bleibt das Symbol, das du beim Hinzufügen gewählt hast.', 'klein leise')),
-    el('section', { className: 'karte' }, el('h2', { textContent: 'Dieses Gerät' }), absatz('Abmelden löscht alle Daten der App auf diesem Gerät und ihren Zugang zu deiner Dropbox. Am PC und in der Dropbox bleibt alles erhalten.'), knopf('Abmelden …', abmelden, 'gefahr'))];
+    APPLE && !ALS_APP && el('section', { className: 'karte' }, el('h2', { textContent: 'Home-Bildschirm' }), absatz('Lege Meterizer iOS mit dem Symbol deiner Wahl auf den Home-Bildschirm.'), knopf('Symbol wählen und hinzufügen …', installieren)),
+    el('section', { className: 'karte' }, el('h2', { textContent: 'Ablesen per Foto' }), el('p', { id: 'modelle', textContent: modelltext() }), absatz('Deine Fotos werden nur auf diesem Gerät gelesen. Die App speichert und sendet sie nicht.', 'klein leise')),
+    el('section', { className: 'karte' }, el('h2', { textContent: 'Dieses Gerät' }), absatz('Abmelden löscht alle Daten der App auf diesem Gerät und ihren Zugang zu deiner Dropbox. Am PC und in der Dropbox bleibt alles erhalten.'), knopf('Abmelden …', abmelden, 'gefahr')), urheber(GEBAUT)];
 }
 
 function abmelden() {
@@ -272,20 +302,23 @@ function abmelden() {
 function zeigen() {
   if (!schluessel) return;
   const [bereich, nr] = (location.hash.slice(1) || 'uebersicht').split('/'), liste = zaehler(), z = bereich === 'zaehler' && liste.find(x => x.id === +nr);
-  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(liste) : bereich === 'mehr' ? mehr() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), ...kostenseite(liste, ansicht.kosten ??= {}, zeigen)] : uebersicht(liste);
+  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(liste) : bereich === 'einstellungen' ? einstellungen() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), ...kostenseite(liste, ansicht.kosten ??= {}, zeigen)] : uebersicht(liste);
   $('tipp').hidden = true;
+  $('seite').style.maxWidth = `${z || bereich === 'kosten' ? 1100 : ['ablesen', 'einstellungen'].includes(bereich) ? 760 : uebersichtbreite()}px`;
   $('seite').replaceChildren(...teile.filter(Boolean));
   $('punkt-mehr').hidden = !stand.fehler;
   knopfStand();
-  for (const a of document.querySelectorAll('nav a')) a.hash === `#${['ablesen', 'kosten', 'mehr'].includes(bereich) ? bereich : 'uebersicht'}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of document.querySelectorAll('nav a')) a.hash === `#${['ablesen', 'kosten', 'einstellungen'].includes(bereich) ? bereich : 'uebersicht'}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 /** Nach einem Abgleich im Hintergrund nichts überschreiben, was gerade eingegeben wird */
 function zeigenWennFrei() {
-  if ($('dialog').open || [...document.querySelectorAll('.ablesung input')].some(f => f.value || f === document.activeElement)) return knopfStand();
+  if ($('dialog').open || [...document.querySelectorAll('.ablesung input:not([type=file])')].some(f => f.value || f === document.activeElement)) return knopfStand();
   zeigen();
 }
 addEventListener('hashchange', () => { zeigen(); scrollTo(0, 0); $('seite').focus({ preventScroll: true }); });
 addEventListener('online', abgleichen);
+let breit = innerWidth, drehuhr;
+addEventListener('resize', () => { if (innerWidth === breit || innerWidth < 200) return; breit = innerWidth; clearTimeout(drehuhr); drehuhr = setTimeout(() => schluessel && !$('leiste').hidden && zeigenWennFrei(), 150); });      // iPad gedreht oder geteilt
 document.addEventListener('visibilitychange', () => { if (!document.hidden) abgleichen(); });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.bild')) $('tipp').hidden = true; });
 
@@ -299,10 +332,10 @@ async function start() {
   navigator.storage?.persist?.().catch(() => {});
   const zugang = await L.lesen('werte', 'dropbox'), da = await L.lesen('werte', 'schluessel');
   stand.geholt = await L.lesen('werte', 'geholt');
-  if (!zugang) return /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !await L.lesen('werte', 'anmeldung') ? installieren() : anmelden();
+  if (!zugang) return APPLE && !ALS_APP && !await L.lesen('werte', 'anmeldung') ? installieren() : anmelden();
   box = new D.Dropbox(zugang.appKey, zugang.dauertoken);
   if (da) { schluessel = da.schluessel; return oeffnen(); }
-  startseite('Meterizer', absatz('Einen Moment …'));
-  try { await weiter(); } catch (e) { if (e instanceof D.NeuAnmelden) return anmelden(e.message); startseite('Meterizer', tatknopf('Erneut versuchen', weiter), knopf('Neu mit Dropbox verbinden', () => anmelden())); startfehler(e); }
+  startseite('Meterizer iOS', absatz('Einen Moment …'));
+  try { await weiter(); } catch (e) { if (e instanceof D.NeuAnmelden) return anmelden(e.message); startseite('Meterizer iOS', tatknopf('Erneut versuchen', weiter), knopf('Neu mit Dropbox verbinden', () => anmelden())); startfehler(e); }
 }
-start().catch(e => { startseite('Meterizer', absatz('Die App konnte nicht starten.')); startfehler(e); });
+start().catch(e => { startseite('Meterizer iOS', absatz('Die App konnte nicht starten.')); startfehler(e); });

@@ -67,10 +67,15 @@ export function summe(listen) {
   return erg;
 }
 
-/** Tagesverbrauch seit der vorletzten Ablesung und im Abschnitt davor */
+const vorJahr = d => alsDatum(tagNr(`${d.slice(0, 4) - 1}${d.slice(4)}`));
+/** Tagesverbrauch seit der vorletzten Ablesung, im Abschnitt davor und in denselben Tagen des Vorjahrs. Das Vorjahr nur, wenn dort oft genug abgelesen wurde. */
 export function zuletzt(liste) {
   const rate = s => s && s.menge / (s.bis - s.von), a = liste.at(-1), b = liste.at(-2);
-  return { proTag: rate(a), davor: rate(b), von: a && alsDatum(a.von), bis: a && alsDatum(a.bis) };
+  const von = a && alsDatum(a.von), bis = a && alsDatum(a.bis), erg = { proTag: rate(a), davor: rate(b), von, bis, davorVon: b && alsDatum(b.von), davorBis: b && alsDatum(b.bis) };
+  if (!a) return erg;
+  const jv = tagNr(vorJahr(von)), jb = tagNr(vorJahr(bis)), v = zeitraum(liste, jv, jb);
+  if (jb > jv && v.tage === v.ganz && liste.every(s => s.bis <= jv || s.von >= jb || s.bis - s.von <= 70)) Object.assign(erg, { vorjahr: v.menge / v.tage, vorjahrVon: alsDatum(jv), vorjahrBis: alsDatum(jb) });
+  return erg;
 }
 
 /** Alle Monate vom ersten bis zum letzten bekannten */
