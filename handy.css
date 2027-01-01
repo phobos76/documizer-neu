@@ -1,0 +1,14 @@
+/* Zusätze zu stil.css, die Datei selbst ist dieselbe wie am PC */
+body{display:block;font-family:system-ui,sans-serif;font-size:16px;padding-top:env(safe-area-inset-top);-webkit-text-size-adjust:100%}
+main{padding:18px 16px calc(100px + env(safe-area-inset-bottom));max-width:760px;margin:auto}
+button{min-height:44px}.nursymbol{width:44px}td button,.wahl button{min-height:36px}input:not([type=checkbox]),select{min-height:46px;font-size:16px!important}input[type=checkbox]{width:22px;height:22px}
+.ablesung input:not([type=checkbox]){font-size:22px!important;min-height:52px}input[type=date]{-webkit-appearance:none;appearance:none}
+nav{position:fixed;inset:auto 0 0;height:auto;padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:flex;flex-direction:row;justify-content:space-around;border:0;border-top:1px solid var(--rand);overflow:visible;z-index:5}
+nav a{min-height:0;font-weight:400;position:relative;flex:1;max-width:160px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;font-size:12px}nav a svg{width:25px}nav a i{margin:0;position:absolute;top:4px;left:calc(50% + 10px);width:10px;height:10px;border-radius:50%;background:var(--rot)}
+#meldung{bottom:calc(92px + env(safe-area-inset-bottom));width:max-content}.wert{font-size:34px}
+.start{max-width:440px;margin:6vh auto 0}.start img{border-radius:19px;display:block;margin-bottom:16px}.start button,.start .knopf{width:100%;margin-top:10px}.knopf{display:block;text-align:center;padding:11px;border:1px solid var(--akz);border-radius:10px;color:var(--akz);text-decoration:none;font-weight:600;margin-bottom:12px}.knopf[aria-disabled=true]{opacity:.5}
+.zeichen{border-radius:10px}
+ol{padding-left:22px}li{margin:6px 0}.reihe{display:flex;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--rand)}.reihe>div{flex:1}.karte>button+button{margin-left:8px}a.zurueck{color:var(--akz);text-decoration:none;display:inline-block;padding:8px 0}
+th,td{padding:8px 6px}
+main>.kopf{background:none;margin:0 0 18px;padding:0;min-height:0}main>.kopf h1{font-size:26px;color:inherit}.symbolwahl{flex-wrap:wrap}.symbolwahl button{padding:10px 12px}
+.skizze{width:82px}.symbolwahl{gap:8px}

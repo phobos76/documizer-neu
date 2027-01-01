@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Meterizer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Meterizer">
+<meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#111518" media="(prefers-color-scheme:dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+<link rel="stylesheet" href="handy.css">
+</head>
+<body>
+<main id="seite" tabindex="-1"></main>
+<nav id="leiste" aria-label="Bereiche" hidden>
+  <a href="#uebersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Übersicht</a>
+  <a href="#ablesen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Ablesen</a>
+  <a href="#kosten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.500 6.500a7 7 0 1 0 0 11M4 10.500h9M4 13.500h8"/></svg>Kosten</a>
+  <a href="#mehr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.300"/><circle cx="8.500" cy="17" r="2.300"/></svg>Mehr<i id="punkt-mehr" hidden></i></a>
+</nav>
+<div id="meldung" role="status" hidden></div>
+<div id="tipp" popover="manual" role="tooltip" hidden></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
