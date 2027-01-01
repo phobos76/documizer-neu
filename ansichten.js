@@ -162,32 +162,33 @@ function tabelle(liste, einheit) {
 }
 
 /** Entwicklung des Zählerstands, Punkt für Punkt wie abgelesen */
-function standverlauf(z, a, setzen, umschalter) {
+function standverlauf(z, a, setzen, schalter) {
   const w = z.zaehlwerke[a.standwerk] ?? z.zaehlwerke[0], jahre = [...new Set(w.staende.map(s => +s.datum.slice(0, 4)))], jahr = jahre.includes(a.standjahr) ? a.standjahr : 'alle';
   const von = jahr === 'alle' ? -Infinity : R.erster(jahr, 0), bis = jahr === 'alle' ? Infinity : R.erster(jahr + 1, 0);
-  return [el('div', { className: 'kopf' }, el('h2', { textContent: `Zählerstand${jahr === 'alle' ? '' : ` ${jahr}`} in ${z.einheit}` }), umschalter, z.zaehlwerke.length > 1 && el('select', { ariaLabel: 'Zählwerk', onchange: e => setzen({ standwerk: +e.target.value }) }, z.zaehlwerke.map((x, i) => el('option', { value: i, textContent: x.name, selected: x === w }))),
+  const bild = w.staende.length > 1 && verlauf(R.standreihen(w), { von, bis, einheit: z.einheit, stellen: w.nachkomma, farbe: w.richtung === 'einspeisung' ? 'einspeisung' : z.art, titel: `${werkname(z, w)}: Entwicklung des Zählerstands`, breite: breite() });
+  return [el('div', { className: 'kopf' }, el('h2', { textContent: `Zählerstand${jahr === 'alle' ? '' : ` ${jahr}`} in ${z.einheit}` }), schalter(w.richtung === 'einspeisung', { reihe: z.zaehlwerke.indexOf(w) + reihen(z).length - z.zaehlwerke.length, ...a.mass === 'euro' ? { mass: 'menge' } : {} }), z.zaehlwerke.length > 1 && el('select', { ariaLabel: 'Zählwerk', onchange: e => setzen({ standwerk: +e.target.value }) }, z.zaehlwerke.map((x, i) => el('option', { value: i, textContent: x.name, selected: x === w }))),
       jahre.length > 1 && el('select', { ariaLabel: 'Jahr', onchange: e => setzen({ standjahr: e.target.value === 'alle' ? 'alle' : +e.target.value }) }, el('option', { value: 'alle', textContent: 'Alle', selected: jahr === 'alle' }), [...jahre].reverse().map(j => el('option', { value: j, textContent: j, selected: j === jahr })))),
-    w.staende.length < 2 ? el('p', { className: 'leise', textContent: 'Für den Verlauf braucht es mindestens zwei Ablesungen.' }) : verlauf(R.standreihen(w), { von, bis, einheit: z.einheit, stellen: w.nachkomma, farbe: w.richtung === 'einspeisung' ? 'einspeisung' : z.art, titel: `${werkname(z, w)}: Entwicklung des Zählerstands`, breite: breite() }),
-    w.staende.length > 1 && el('p', { className: 'klein leise', textContent: `Jeder Punkt ist eine Ablesung.${R.standreihen(w).length > 1 ? ' Die Linie ist unterbrochen, wo der Zähler gewechselt wurde oder über null gelaufen ist.' : ''}` })];
+    bild || el('p', { className: 'leise', textContent: 'Für den Verlauf braucht es mindestens zwei Ablesungen.' }),
+    bild && el('p', { className: 'klein leise', textContent: `${bild.classList.contains('dicht') ? 'Einzelne Ablesungen siehst du, wenn du auf die Linie zeigst oder tippst.' : 'Jeder Punkt ist eine Ablesung.'}${R.standreihen(w).length > 1 ? ' Die Linie ist unterbrochen, wo der Zähler gewechselt wurde oder über null gelaufen ist.' : ''}` })];
 }
 
 /** Diagramm und Tabelle. a merkt sich die gewählte Ansicht, neu() zeichnet danach neu. */
 export function verbrauch(z, a, neu) {
-  const setzen = w => { Object.assign(a, w); neu(); }, teil = el('section', { className: 'karte' }), masse = [['menge', z.einheit]], umschalter = wahl('Darstellung', [['verbrauch', z.zaehlwerke.some(w => w.richtung === 'bezug') ? 'Verbrauch' : 'Menge'], ['stand', 'Zählerstand']], a.was ?? 'verbrauch', was => setzen({ was }));
+  const setzen = w => { Object.assign(a, w); neu(); }, teil = el('section', { className: 'karte' }), masse = [['menge', z.einheit]], schalter = (ein, mehr) => wahl('Darstellung', [['verbrauch', ein ? 'Einspeisung' : 'Verbrauch'], ['stand', 'Zählerstand']], a.was ?? 'verbrauch', was => setzen({ was, ...mehr }));      // mehr: dasselbe Zählwerk in der anderen Darstellung
   a.art ??= 'monate';
-  if (a.was === 'stand') { teil.append(...standverlauf(z, a, setzen, umschalter).filter(Boolean)); return teil; }
+  if (a.was === 'stand') { teil.append(...standverlauf(z, a, setzen, schalter).filter(Boolean)); return teil; }
   if (z.art === 'gas' && z.faktoren.length) masse.push(['kwh', 'kWh']);
   const geld = ['bezug', 'einspeisung'].map(r => ({ name: r === 'bezug' ? 'Kosten' : 'Vergütung', richtung: r, roh: K.verbrauchVon(z, r) })).filter(r => K.inEuro(r.roh, z, r.richtung).length);
   if (geld.length) masse.push(['euro', '€']);
   const mass = masse.some(m => m[0] === a.mass) ? a.mass : 'menge', alle = mass === 'euro' ? geld : reihen(z).map(r => ({ ...r, roh: r.liste })), r = alle[a.reihe] ?? alle[0], einheit = masse.find(m => m[0] === mass)[1];
-  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh) : null, quellen = [{ farbe: z.art, ist, soll: p ? um(p.liste) : [] }];
-  if (!ist.length) teil.append(el('div', { className: 'kopf' }, el('h2', { textContent: 'Verbrauch' }), umschalter), el('p', { className: 'leise', textContent: 'Für die Auswertung braucht es mindestens zwei Ablesungen.' }));
+  const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
+  if (!ist.length) teil.append(el('div', { className: 'kopf' }, el('h2', { textContent: r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch' }), schalter(r.richtung === 'einspeisung')), el('p', { className: 'leise', textContent: 'Für die Auswertung braucht es mindestens zwei Ablesungen.' }));
   else {
     const bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = (mass === 'euro' ? r.name : r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch') + (a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`);
-    teil.append(...[el('div', { className: 'kopf' }, el('h2', { textContent: `${titel} in ${einheit === '€' ? 'Euro' : einheit}` }), umschalter,
+    teil.append(...[el('div', { className: 'kopf' }, el('h2', { textContent: `${titel} in ${einheit === '€' ? 'Euro' : einheit}` }), schalter(r.richtung === 'einspeisung', { standwerk: mass === 'euro' ? Math.max(0, z.zaehlwerke.findIndex(w => w.richtung === r.richtung)) : Math.max(0, alle.indexOf(r) - alle.length + z.zaehlwerke.length) }),
       alle.length > 1 && el('select', { ariaLabel: 'Zählwerk', onchange: e => setzen({ reihe: +e.target.value }) }, alle.map((x, i) => el('option', { value: i, textContent: x.name, selected: x === r }))),
-      bedienung, masse.length > 1 && wahl('Einheit', masse, mass, w => setzen({ mass: w, reihe: 0 })), prognoseknopf(a, setzen)),
-    diagramm(liste, { einheit, farbe: z.art, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie' }),
+      bedienung, masse.length > 1 && wahl('Einheit', masse, mass, w => setzen({ mass: w, reihe: w !== 'euro' && mass !== 'euro' ? a.reihe : Math.max(0, (w === 'euro' ? geld : reihen(z)).findIndex(x => x.richtung === r.richtung)) })), prognoseknopf(a, setzen)),
+    diagramm(liste, { einheit, farbe, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie' }),
     ...legende(liste, a, p), a.prognose && (p ? p.grob && el('p', { className: 'klein leise', textContent: GROB }) : el('p', { className: 'klein leise', textContent: 'Für eine Prognose braucht es Ablesungen über mindestens vier Wochen.' })),
     tabelle(liste.filter(x => x.tage + x.progTage), einheit)].filter(Boolean));
   }
@@ -273,14 +274,15 @@ export function kostenseite(zaehler, a, neu) {
 
 /** tun(zählwerk, stand) liefert Knöpfe für die Zeile. Ohne tun lässt sich hier nichts ändern. */
 const ZEILEN = 40;
+export const HERKUNFT = { pc: 'Manuell, PC', iphone: 'Manuell, iOS', ecotracker: 'EcoTracker', csv: 'CSV-Import' };
 export function staendeliste(z, tun) {
   const geraet = Object.fromEntries(z.geraete.map(g => [g.id, g.nummer])), mehrere = z.zaehlwerke.length > 1, zeilen = z.zaehlwerke.flatMap(w => w.staende.map((s, i) => ({ s, w, vor: w.staende[i - 1] }))), notiz = s => [s.wartet && 'wartet auf den PC', s.notiz, z.geraete.length > 1 && geraet[s.geraet_id] && `Zähler ${geraet[s.geraet_id]}`].filter(Boolean).join(', '), notizen = zeilen.some(x => notiz(x.s));
   zeilen.sort((a, b) => a.s.datum < b.s.datum ? 1 : a.s.datum > b.s.datum ? -1 : b.s.geraet_id - a.s.geraet_id || a.w.id - b.w.id);
   return el('section', { className: 'karte' }, el('h2', { textContent: 'Zählerstände' }), !zeilen.length ? el('p', { className: 'leise', textContent: 'Noch keine Ablesung.' }) : el('table', {},
-    el('thead', {}, el('tr', {}, el('th', { textContent: 'Datum' }), mehrere && el('th', { textContent: 'Zählwerk' }), el('th', { className: 'zahl', textContent: `Stand in ${z.einheit}` }), el('th', { className: 'zahl', textContent: 'Verbrauch' }), notizen && el('th', { textContent: 'Notiz' }), tun && el('th', { ariaLabel: 'Ändern' }))),
+    el('thead', {}, el('tr', {}, el('th', { textContent: 'Datum' }), mehrere && el('th', { textContent: 'Zählwerk' }), el('th', { className: 'zahl', textContent: `Stand in ${z.einheit}` }), el('th', { className: 'zahl', textContent: z.zaehlwerke.every(w => w.richtung === 'bezug') ? 'Verbrauch' : 'Menge' }), notizen && el('th', { textContent: 'Notiz' }), tun && el('th', { ariaLabel: 'Ändern' }))),
     el('tbody', {}, zeilen.map(({ s, w, vor }, i) => {
       const gleich = vor && vor.geraet_id === s.geraet_id, v = gleich && s.wert - vor.wert + (s.ueberlauf ? 10 ** w.vorkomma : 0);
-      return el('tr', { hidden: i >= ZEILEN }, el('td', { textContent: datum(s.datum) }), mehrere && el('td', { textContent: w.name }), el('td', { className: 'zahl', textContent: zahl(s.wert, w.nachkomma) }), el('td', { className: 'zahl', textContent: gleich ? zahl(v, w.nachkomma) : '' }),
+      return el('tr', { hidden: i >= ZEILEN }, el('td', {}, datum(s.datum), el('div', { className: 'klein leise herkunft' }, symbol(s.quelle === 'ecotracker' ? 'strom' : s.quelle === 'csv' ? 'einlesen' : 'hand'), HERKUNFT[s.quelle ?? 'iphone'] ?? '')), mehrere && el('td', { textContent: w.name }), el('td', { className: 'zahl', textContent: zahl(s.wert, w.nachkomma) }), el('td', { className: 'zahl', textContent: gleich ? zahl(v, w.nachkomma) : '' }),
         notizen && el('td', { className: 'klein leise', textContent: notiz(s) }),
         tun && el('td', { className: 'tun' }, tun(w, s)));
     }))), zeilen.length > ZEILEN && knopf(`Alle ${zeilen.length} Stände zeigen`, e => { e.target.parentNode.querySelectorAll('tr[hidden]').forEach(t => { t.hidden = false; }); e.target.remove(); }));

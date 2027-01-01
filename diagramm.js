@@ -95,10 +95,11 @@ export function verlauf(reihen, { von, bis, einheit, stellen, farbe, titel, brei
     if (t < a || x(t) > B - 14) continue;
     s.append(text(Math.max(links + 14, x(t)), H - 8, d.getUTCMonth() && weite < 12 ? MONATE[d.getUTCMonth()].slice(0, 3) : String(d.getUTCFullYear())), svg('line', { class: 'linie', x1: x(t), x2: x(t), y1: H - unten, y2: H - unten + 5 }));
   }
+  if ((B - links - rechts) / punkte.length < 12) s.classList.add('dicht');      // die Punkte lägen übereinander und verdeckten die Linie, einzeln erscheinen sie beim Zeigen
   for (const r of teile) if (r.length > 1) s.append(svg('path', { class: 'kurve', fill: 'none', d: r.map((p, i) => `${i ? 'L' : 'M'}${x(p.tag)} ${y(p.wert)}`).join('') }));
   punkte.forEach((p, i) => {
     const l = i ? (x(punkte[i - 1].tag) + x(p.tag)) / 2 : links, r = i < punkte.length - 1 ? (x(punkte[i + 1].tag) + x(p.tag)) / 2 : B, wert = `${zahl(p.wert, stellen)} ${einheit}`, dazu = `Abgelesen am ${datum(p.datum)}`;
-    const g = svg('g', { tabindex: 0, role: 'img', 'aria-label': `${dazu}: ${wert}` }, svg('circle', { class: 'ort', cx: x(p.tag), cy: y(p.wert), r: punkte.length > 60 ? 2 : 4 }), svg('rect', { class: 'flaeche', x: l, y: oben, width: Math.max(1, r - l), height: H - oben - unten }));
+    const g = svg('g', { tabindex: 0, role: 'img', 'aria-label': `${dazu}: ${wert}` }, svg('circle', { class: 'ort', cx: x(p.tag), cy: y(p.wert), r: 4 }), svg('rect', { class: 'flaeche', x: l, y: oben, width: Math.max(1, r - l), height: H - oben - unten }));
     for (const art of ['pointerenter', 'focus']) g.addEventListener(art, () => zeigen(g, wert, dazu));
     g.addEventListener('blur', weg);
     g.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') weg(); });

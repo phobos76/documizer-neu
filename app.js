@@ -11,7 +11,7 @@ import { symbol as zeichen, symbolknopf } from './symbole.js';
 import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
 import { vorhalten } from './lesen.js';
 
-const GEBAUT = '01.01.2027, 16:18';                                // setzt paket.sh
+const GEBAUT = '01.01.2027, 17:28';                                // setzt paket.sh
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
 const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -22,7 +22,7 @@ const schritte = (...t) => el('ol', {}, t.map(x => el('li', { textContent: x }))
 
 // ---------------------------------------------------------------- Symbol
 
-let eingeklappt = [], immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
+let gelesen = '', eingeklappt = [], immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
 const bild = (art, px = 192) => `icon-${art === 'hell' ? 'hell-' : ''}${px}.png`;
 function symbolStellen(art) {
   symbol = art;
@@ -274,7 +274,7 @@ async function abhaken(f) {
 }
 function wege() {
   const n = F.anstehend(fristen()).length;
-  return el('div', { className: 'wege' }, daten.fristen?.length > 0 && el('a', { href: '#fristen' }, zeichen('fristen'), 'Fristen', n > 0 && el('i', { textContent: n })), daten.analyse && el('a', { href: '#analyse' }, zeichen('analyse'), 'Analyse'));
+  return el('div', { className: 'wege' }, daten.fristen?.length > 0 && el('a', { href: '#fristen' }, zeichen('fristen'), 'Fristen', n > 0 && el('i', { textContent: n })), daten.analyse && el('a', { href: '#analyse' }, zeichen('analyse'), 'Analyse', daten.analyse.zeit !== gelesen && el('i', { className: 'punkt', role: 'img', ariaLabel: 'neu' })));
 }
 /** Kalenderdatei weitergeben. Ohne Teilen-Menü wird sie geladen. */
 async function inKalender() {
@@ -290,7 +290,8 @@ function fristenSeite() {
   return [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Fristen' }), daten?.fristen?.some(f => !f.fertig) && F.kalenderknopf(inKalender)), lage(), unter.length > 0 && unterwegs(unter, unter.some(problem) ? 'Bitte prüfen' : 'Unterwegs zum PC'),
     ...l.length ? F.fristenliste(l, daten.zaehler, { erledigen: daten.kann?.includes('frist') && abhaken }) : [!unter.length && absatz('Es gibt noch keine Fristen. Lege sie am PC an.')], absatz('Anlegen und ändern kannst du Fristen am PC. Die App erinnert dich nur, wenn du sie öffnest. Mit „In den Kalender“ erinnert dich auch der Kalender.', 'klein leise')];
 }
-const analyseSeite = () => [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Analyse' })), ...daten?.analyse ? A.analyseZeigen(daten.analyse, daten.zaehler.map(z => z.id)) : [absatz('Noch keine Analyse. Der PC erstellt sie, sobald Meterizer dort geöffnet ist.')]];
+const analyseLesen = () => { if (daten?.analyse && daten.analyse.zeit !== gelesen) L.schreiben('werte', 'analyse_gelesen', gelesen = daten.analyse.zeit); };
+const analyseSeite = () => (analyseLesen(), [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Analyse' })), ...daten?.analyse ? A.analyseZeigen(daten.analyse, daten.zaehler.map(z => z.id)) : [absatz('Noch keine Analyse. Der PC erstellt sie, sobald Meterizer dort geöffnet ist.')]]);
 const hinweisOffen = () => ausgang.some(problem) ? el('a', { className: 'warnung', href: '#ablesen', style: 'display:block;text-decoration:none', textContent: 'Der PC konnte eine Eingabe nicht übernehmen. Tippe hier, um sie zu prüfen.' }) : null;
 
 /** Stand prüfen und für den PC vormerken. Antwort wie am PC: { ok }, { fehler } oder { frage }. */
@@ -421,6 +422,7 @@ async function start() {
   uebersichtart = await L.lesen('werte', 'uebersicht') ?? uebersichtart;
   immobilie = await L.lesen('werte', 'immobilie') ?? immobilie;
   eingeklappt = await L.lesen('werte', 'eingeklappt') ?? eingeklappt;
+  gelesen = await L.lesen('werte', 'analyse_gelesen') ?? gelesen;
   themaStellen(thema = await L.lesen('werte', 'thema') ?? thema);
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => themaStellen(thema));
   navigator.serviceWorker?.register('sw.js').catch(() => {});
