@@ -64,3 +64,9 @@ main p a,main td a{color:var(--akz)}
 .reiter .wahl button{white-space:nowrap}.immobilie>h2{display:flex;align-items:center;gap:8px;margin:0 0 12px}.immobilie+.immobilie{margin-top:28px}.karte .wo{margin:20px 0 8px}
 .mitart{display:inline-flex;align-items:center;gap:8px}
 main>.hilfespalte{max-width:820px}
+.offen-geld{color:light-dark(#a84b00,#ffad66);font-weight:600}
+
+.fristen .symbol{color:var(--akz)}.frist{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--gitter)}.frist>div:first-child{flex:1;min-width:0}.frist:first-child{border-top:0;padding-top:0}.frist:last-child{padding-bottom:0}.frist .tun{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.frist a,.befund a{color:var(--akz)}.frist .gefahr .symbol{color:inherit}.weit>.fristen,main>.fristen{max-width:1100px}
+nav a i.zahlpunkt{width:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;color:light-dark(#fff,#111518);font-weight:700;font-style:normal;font-size:12px;line-height:20px;text-align:center}
+.analyse{max-width:1100px}.analyse p{line-height:1.55}.analyse ul{margin:6px 0 14px;padding-left:22px}.analyse li{margin:4px 0;line-height:1.5}.befund{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--gitter)}.analyse h2+.befund{margin-top:12px}.befund .symbol{margin-top:1px;color:var(--leise)}.befund.achtung .symbol{color:var(--rot)}.befund.hinweis .symbol{color:light-dark(#a84b00,#ffad66)}.befund.gut .symbol{color:var(--gut)}
+.nurvorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}

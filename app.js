@@ -1,6 +1,8 @@
-import { $, el, zahl, datum, melden, dialog } from './grund.js';
-import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, werkname, wahl, ablesen, standDialog, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
+import { $, el, zahl, datum, heute, melden, dialog } from './grund.js';
+import { auswahl, immobilienwahl, offeneEingabe, knopf, bildknopf, voll, werkname, wahl, ablesen, standDialog, verbrauch, abrechnung, nachgelagert, preise, kostenseite, staendeliste, symbolwahl, urheber } from './ansichten.js';
 import { uebersichtZeigen, uebersichtwahl, THEMEN, themaStellen } from './uebersichten.js';
+import * as F from './fristen.js';
+import * as A from './analyse.js';
 import { pruefen, geraet } from './pruefen.js';
 import * as D from './dropbox.js';
 import * as T from './tresor.js';
@@ -9,7 +11,7 @@ import { symbol as zeichen, symbolknopf } from './symbole.js';
 import { fotofeld, zaehlerWaehlen, aufnehmen } from './aufnahme.js';
 import { vorhalten } from './lesen.js';
 
-const GEBAUT = '01.01.2027, 14:40';                                // setzt paket.sh
+const GEBAUT = '01.01.2027, 16:18';                                // setzt paket.sh
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;      // das iPad meldet sich als Mac
 const ALS_APP = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -20,7 +22,7 @@ const schritte = (...t) => el('ol', {}, t.map(x => el('li', { textContent: x }))
 
 // ---------------------------------------------------------------- Symbol
 
-let immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
+let eingeklappt = [], immobilie = 'alle', symbol = 'dunkel', uebersichtart = 'farbkarten', thema = 'system';
 const bild = (art, px = 192) => `icon-${art === 'hell' ? 'hell-' : ''}${px}.png`;
 function symbolStellen(art) {
   symbol = art;
@@ -248,12 +250,48 @@ const problem = a => a.fehler || a.frage;
 /** Auf dem iPad den Platz nutzen. Das Haus wird nur so breit, dass auch die Karten darunter noch auf den Bildschirm passen. */
 const uebersichtbreite = () => Math.min(innerWidth, uebersichtart === 'haus' ? Math.min(1400, Math.max(760, (innerHeight - 540) / .413)) : 1400);
 function uebersicht(liste) {
-  const b = symbolknopf('neu', 'Aktualisieren', abgleichen), aktiv = liste.filter(z => z.aktiv);
+  const iphone = Math.min(innerWidth, innerHeight) < 600, b = symbolknopf('neu', 'Aktualisieren', abgleichen), aktiv = liste.filter(z => z.aktiv);
   b.id = 'b-neu';
-  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), el('div', { className: 'abgleich' }, stand.geholt && el('span', { className: 'klein leise' }, 'Zuletzt aktualisiert', el('br'), wann(stand.geholt)), b)), umschalter(), lage(), hinweisOffen(),
-    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32, daten.immobilien) : absatz(daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.')];
+  return [el('div', { className: 'kopf' }, el('img', { className: 'zeichen', src: bild(symbol), alt: '', width: 40, height: 40 }), el('h1', { textContent: 'Übersicht' }), aktiv.length > 0 && bildknopf('kamera', 'Zähler fotografieren', () => zaehlerWaehlen(aktiv, (z, f) => fotografiert(z, null, f)), 'haupt fotoknopf'), el('div', { className: 'abgleich' }, stand.geholt && el('span', { className: 'klein leise' }, 'Zuletzt aktualisiert', el('br'), wann(stand.geholt)), b)), lage(), hinweisOffen(), daten && F.fristenstreifen(fristen(), daten.zaehler, daten.kann?.includes('frist') && abhaken), daten && wege(), umschalter(), iphone && liste.length > 1 && el('div', { className: 'allezu' }, liste.every(z => eingeklappt.includes(z.id)) ? knopf('Alle ausklappen', () => klappen(liste, false), 'flach') : knopf('Alle einklappen', () => klappen(liste, true), 'flach')),
+    !daten ? absatz(stand.laeuft ? 'Daten werden geladen …' : 'Noch keine Daten.', 'leise') : liste.length ? uebersichtZeigen(uebersichtart, liste, uebersichtbreite() - 32, daten.immobilien, iphone ? { zu: eingeklappt, stellen: (nr, zu) => klappen([{ id: nr }], zu) } : null) : absatz(daten.zaehler.length ? 'Dieser Immobilie ist noch kein Zähler zugeordnet.' : 'Lege am PC zuerst deine Zähler an.')];
 }
-const hinweisOffen = () => ausgang.some(problem) ? el('a', { className: 'warnung', href: '#ablesen', style: 'display:block;text-decoration:none', textContent: 'Der PC konnte einen Stand nicht übernehmen. Tippe hier, um ihn zu prüfen.' }) : null;
+/** Zähler in der Übersicht auf eine Zeile verkürzen, nur am iPhone. Die Seite bleibt dabei stehen. */
+async function klappen(liste, zu) {
+  const ids = liste.map(z => z.id);
+  eingeklappt = [...eingeklappt.filter(n => !ids.includes(n)), ...zu ? ids : []];
+  const y = scrollY;
+  zeigen();
+  scrollTo(0, y);
+  await L.schreiben('werte', 'eingeklappt', eingeklappt);
+}
+/** Fristen vom PC ohne die Termine, die hier schon abgehakt und noch unterwegs sind */
+const fristen = () => (daten?.fristen ?? []).filter(f => !ausgang.some(a => a.tat === 'frist' && a.frist === f.id && a.faellig === f.faellig && !problem(a)));
+async function abhaken(f) {
+  await eintragen({ tat: 'frist', frist: f.id, faellig: f.faellig, titel: f.titel, datum: heute() });
+  melden('Erledigt. Der PC übernimmt es beim nächsten Abgleich.');
+  zeigen();
+  abgleichen();
+}
+function wege() {
+  const n = F.anstehend(fristen()).length;
+  return el('div', { className: 'wege' }, daten.fristen?.length > 0 && el('a', { href: '#fristen' }, zeichen('fristen'), 'Fristen', n > 0 && el('i', { textContent: n })), daten.analyse && el('a', { href: '#analyse' }, zeichen('analyse'), 'Analyse'));
+}
+/** Kalenderdatei weitergeben. Ohne Teilen-Menü wird sie geladen. */
+async function inKalender() {
+  const datei = new File([F.kalenderdatei(daten.fristen, daten.zaehler)], 'Meterizer Fristen.ics', { type: 'text/calendar' });
+  if (navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name !== 'AbortError') melden('Das Teilen hat nicht geklappt.'); } return; }
+  const url = URL.createObjectURL(datei);
+  el('a', { href: url, download: datei.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const zurueck = () => el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' });
+function fristenSeite() {
+  const l = fristen(), unter = ausgang.filter(a => a.tat === 'frist');
+  return [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Fristen' }), daten?.fristen?.some(f => !f.fertig) && F.kalenderknopf(inKalender)), lage(), unter.length > 0 && unterwegs(unter, unter.some(problem) ? 'Bitte prüfen' : 'Unterwegs zum PC'),
+    ...l.length ? F.fristenliste(l, daten.zaehler, { erledigen: daten.kann?.includes('frist') && abhaken }) : [!unter.length && absatz('Es gibt noch keine Fristen. Lege sie am PC an.')], absatz('Anlegen und ändern kannst du Fristen am PC. Die App erinnert dich nur, wenn du sie öffnest. Mit „In den Kalender“ erinnert dich auch der Kalender.', 'klein leise')];
+}
+const analyseSeite = () => [zurueck(), el('div', { className: 'kopf' }, el('h1', { textContent: 'Analyse' })), ...daten?.analyse ? A.analyseZeigen(daten.analyse, daten.zaehler.map(z => z.id)) : [absatz('Noch keine Analyse. Der PC erstellt sie, sobald Meterizer dort geöffnet ist.')]];
+const hinweisOffen = () => ausgang.some(problem) ? el('a', { className: 'warnung', href: '#ablesen', style: 'display:block;text-decoration:none', textContent: 'Der PC konnte eine Eingabe nicht übernehmen. Tippe hier, um sie zu prüfen.' }) : null;
 
 /** Stand prüfen und für den PC vormerken. Antwort wie am PC: { ok }, { fehler } oder { frage }. */
 async function sichern({ werk, zaehlwerk_id, ...d }) {
@@ -304,7 +342,7 @@ async function eintragen(d) {
 }
 
 function unterwegs(liste, titel) {
-  const name = a => { for (const z of daten?.zaehler ?? []) for (const w of z.zaehlwerke) if (w.kennung === a.werk) return [werkname(z, w), `${zahl(a.wert, w.nachkomma)} ${z.einheit}`]; return ['Unbekannter Zähler', zahl(a.wert, 3)]; };
+  const name = a => { if (a.tat === 'frist') return [a.titel, datum(a.faellig)]; for (const z of daten?.zaehler ?? []) for (const w of z.zaehlwerke) if (w.kennung === a.werk) return [werkname(z, w), `${zahl(a.wert, w.nachkomma)} ${z.einheit}`]; return ['Unbekannter Zähler', zahl(a.wert, 3)]; };
   const zurueck = async a => {
     try {
       if (a.oben && !await box.entfernen(`/e/${a.id}.dok`)) { melden('Der PC hat das schon übernommen. Ändern kannst du den Stand beim Zähler.'); return abgleichen(); }
@@ -313,14 +351,14 @@ function unterwegs(liste, titel) {
     } catch (e) { melden(e.message); }
   };
   return el('section', { className: 'karte' }, el('h2', { textContent: titel }), liste.sort((a, b) => a.zeit - b.zeit).map(a => { const [n, w] = name(a); return el('div', { className: 'reihe' },
-    el('div', {}, el('b', { textContent: n }), el('div', { textContent: a.tat === 'loeschen' ? `Löschen: ${w} am ${datum(a.datum)}` : a.tat ? `Ändern in ${w} am ${datum(a.datum)}` : `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
+    el('div', {}, el('b', { textContent: n }), el('div', { textContent: a.tat === 'frist' ? `Erledigt, Termin ${w}` : a.tat === 'loeschen' ? `Löschen: ${w} am ${datum(a.datum)}` : a.tat ? `Ändern in ${w} am ${datum(a.datum)}` : `${w} am ${datum(a.datum)}` }), el('div', { className: problem(a) ? 'fehler' : 'klein leise', textContent: problem(a) || (a.oben ? 'In der Dropbox, wartet auf den PC' : 'Wird bei Verbindung gesendet') })),
     a.frage && knopf('Stimmt', async () => { const { id, zeit, oben, fehler, frage, ...rest } = a; await eintragen({ ...rest, trotzdem: true }); await verwerfen(a); zeigen(); abgleichen(); }), knopf(problem(a) ? 'Verwerfen' : 'Zurücknehmen', () => zurueck(a), 'flach gefahr')); }));
 }
 
 function einzeln(z) {
   const haupt = daten.zaehler.find(h => h.id === z.haupt_id), kann = daten.kann?.includes('aendern');      // ein älterer PC hielte die Änderung für einen neuen Stand
   const weg = (w, s) => dialog('Stand löschen?', absatz(`${datum(s.datum)}: ${zahl(s.wert, w.nachkomma)} ${z.einheit}`), 'Löschen', async () => (await nachtragen(z, w, s, null)).fehler, { gefahr: true });
-  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z, kann && ((w, s) => [symbolknopf('stift', 'Ändern', () => standDialog(z, w, s, ({ werk, ...d }) => nachtragen(z, w, s, d))), symbolknopf('tonne', 'Löschen', () => weg(w, s), 'gefahr')])),
+  return [el('a', { className: 'zurueck', href: '#uebersicht', textContent: '‹ Übersicht' }), el('div', { className: 'kopf' }, el('h1', {}, el('span', { className: 'punkt', farbe: z.art }), voll(z))), verbrauch(z, ansicht[z.id] ??= {}, zeigen), ...haupt ? nachgelagert(z, haupt) : [abrechnung(z, ansicht[z.id], zeigen, null, daten.zaehler), ...z.tarife.length || z.zahlungen.length ? preise(z) : []], staendeliste(z, kann && ((w, s) => [symbolknopf('stift', 'Ändern', () => standDialog(z, w, s, ({ werk, ...d }) => nachtragen(z, w, s, d))), symbolknopf('tonne', 'Löschen', () => weg(w, s), 'gefahr')])),
     absatz(kann ? 'Preise und Abschläge änderst du am PC.' : 'Stände kannst du hier ändern, sobald am PC die neue Fassung von Meterizer läuft.', 'klein leise')];
 }
 
@@ -357,9 +395,9 @@ function zeigen() {
   if (!schluessel) return;
   const [bereich, nr] = (location.hash.slice(1) || 'uebersicht').split('/'), liste = zaehler(), z = bereich === 'zaehler' && liste.find(x => x.id === +nr);
   const sicht = auswahl(daten?.immobilien, liste, immobilie).liste;
-  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(sicht) : bereich === 'einstellungen' ? einstellungen() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), umschalter(), ...kostenseite(sicht, ansicht.kosten ??= {}, zeigen)] : uebersicht(sicht);
+  const teile = z ? einzeln(z) : bereich === 'ablesen' ? ablesenSeite(sicht) : bereich === 'einstellungen' ? einstellungen() : bereich === 'fristen' ? fristenSeite() : bereich === 'analyse' ? analyseSeite() : bereich === 'kosten' ? [el('div', { className: 'kopf' }, el('h1', { textContent: 'Kosten' })), umschalter(), ...kostenseite(sicht, ansicht.kosten ??= {}, zeigen)] : uebersicht(sicht);
   $('tipp').hidden = true;
-  $('seite').style.maxWidth = `${z || bereich === 'kosten' ? 1100 : ['ablesen', 'einstellungen'].includes(bereich) ? 760 : uebersichtbreite()}px`;
+  $('seite').style.maxWidth = `${z || ['kosten', 'fristen', 'analyse'].includes(bereich) ? 1100 : ['ablesen', 'einstellungen'].includes(bereich) ? 760 : uebersichtbreite()}px`;
   $('seite').replaceChildren(...teile.filter(Boolean));
   $('punkt-mehr').hidden = !stand.fehler;
   knopfStand();
@@ -382,6 +420,7 @@ async function start() {
   symbolStellen(await L.lesen('werte', 'symbol') ?? 'dunkel');
   uebersichtart = await L.lesen('werte', 'uebersicht') ?? uebersichtart;
   immobilie = await L.lesen('werte', 'immobilie') ?? immobilie;
+  eingeklappt = await L.lesen('werte', 'eingeklappt') ?? eingeklappt;
   themaStellen(thema = await L.lesen('werte', 'thema') ?? thema);
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => themaStellen(thema));
   navigator.serviceWorker?.register('sw.js').catch(() => {});

@@ -80,9 +80,18 @@ export function summe(listen) {
 }
 
 const vorJahr = d => alsDatum(tagNr(`${d.slice(0, 4) - 1}${d.slice(4)}`));
-/** Tagesverbrauch seit der vorletzten Ablesung, im Abschnitt davor und in denselben Tagen des Vorjahrs. Das Vorjahr nur, wenn dort oft genug abgelesen wurde. */
+/** Kurze Abschnitte von hinten her zu mindestens einer Woche zusammenfassen. Sonst vergliche man beim täglichen Ablesen nur einzelne Tage. */
+function wochenweise(liste) {
+  const erg = [];
+  for (const s of [...liste].reverse()) {
+    const n = erg[0];
+    if (n && s.bis === n.von && n.bis - n.von < 7) Object.assign(n, { von: s.von, menge: n.menge + s.menge }); else erg.unshift({ ...s });
+  }
+  return erg;
+}
+/** Tagesverbrauch seit der letzten Ablesung, die mindestens eine Woche zurückliegt, im Abschnitt davor und in denselben Tagen des Vorjahrs. Das Vorjahr nur, wenn dort oft genug abgelesen wurde. */
 export function zuletzt(liste) {
-  const rate = s => s && s.menge / (s.bis - s.von), a = liste.at(-1), b = liste.at(-2);
+  const rate = s => s && s.menge / (s.bis - s.von), l = wochenweise(liste), a = l.at(-1), b = l.at(-2);
   const von = a && alsDatum(a.von), bis = a && alsDatum(a.bis), erg = { proTag: rate(a), davor: rate(b), von, bis, davorVon: b && alsDatum(b.von), davorBis: b && alsDatum(b.bis) };
   if (!a) return erg;
   const jv = tagNr(vorJahr(von)), jb = tagNr(vorJahr(bis)), v = zeitraum(liste, jv, jb);

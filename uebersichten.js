@@ -1,11 +1,11 @@
-// Drei Übersichten zur Auswahl: Farbkarten, Zählwerk und Haus. Für PC und iPhone.
+// Drei Übersichten zur Auswahl: Karten, Zählwerk und Haus. Für PC und iPhone.
 import { el, zahl, menge, datum, heute, MONATE } from './grund.js';
 import * as R from './rechnen.js';
 import { verbrauchVon } from './kosten.js';
 import { stufen } from './diagramm.js';
-import { symbol, PFADE } from './symbole.js';
+import { symbol, symbolknopf, PFADE } from './symbole.js';
 
-export const UEBERSICHTEN = { farbkarten: 'Farbkarten', zaehlwerk: 'Zählwerk', haus: 'Haus' };
+export const UEBERSICHTEN = { farbkarten: 'Karten', zaehlwerk: 'Zählwerk', haus: 'Haus' };
 const ARTNAME = { gas: 'Gas', wasser: 'Wasser', strom: 'Strom', sonstige: 'Sonstiges' };
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), ld = (hell, dunkel) => `light-dark(${hell},${dunkel})`;
 const TEXT = ld('#1a2026', '#eaf0f3'), LEISE = ld('#5a6570', '#9caab4'), KARTE = ld('#fff', '#1b2126');
@@ -59,7 +59,15 @@ const fusszeile = l => el('div', { className: 'klein leise letzte' }, symbol('uh
 const ort = ({ z, haupt }) => [ARTNAME[z.art] !== z.name && ARTNAME[z.art], z.ort, haupt && `in ${haupt.name} enthalten`, !z.aktiv && 'stillgelegt'].filter(Boolean).join(' · ');
 const kopf = (l, klasse = '') => el('div', { className: 'zkopf ' + klasse }, el('span', { className: `kreis ${l.z.art}` }, symbol(l.z.art)), el('div', {}, el('h2', { textContent: l.z.name }), el('div', { className: 'klein leise', textContent: ort(l) })));
 const fehlt = l => l.letzter ? 'Ab der zweiten Ablesung siehst du hier den Verbrauch.' : 'Trage den ersten Stand unter „Ablesen“ ein.';
-const verweis = (l, klasse, ...teile) => el('a', { className: `karte ${klasse}${l.z.aktiv ? '' : ' still'}`, href: `#zaehler/${l.z.id}` }, ...teile);
+/** Karte eines Zählers. Am iPhone lässt sie sich auf eine Zeile mit dem Wichtigsten einklappen. */
+function verweis(l, klasse, ...teile) {
+  const still = l.z.aktiv ? '' : ' still', href = `#zaehler/${l.z.id}`, k = l.klappen;
+  if (!k) return el('a', { className: `karte ${klasse}${still}`, href }, ...teile);
+  const zu = k.zu.includes(l.z.id), b = symbolknopf(zu ? 'zu' : 'auf', `${l.z.name} ${zu ? 'ausklappen' : 'einklappen'}`, () => k.stellen(l.z.id, !zu), 'klappe');
+  b.ariaExpanded = String(!zu);
+  return el('div', { className: 'klappbar' + (zu ? ' eingeklappt' : '') }, el('a', { className: `karte ${zu ? 'kurzkarte' : klasse}${still}`, href }, ...zu ? [el('span', { className: `kreis ${l.z.art}` }, symbol(l.z.art)), el('div', {}, el('b', { textContent: l.z.name }),
+    el('div', { className: 'klein leise', textContent: !l.da ? fehlt(l) : [l.knapp, `abgelesen ${vorTagen(l.letzter)}`].filter(Boolean).join(', ') })), l.da && el('div', { className: 'kurzwert' }, tagwert(l.a.proTag), el('small', { textContent: `${l.z.einheit} pro Tag` }))] : teile), b);
+}
 /** So viele Spalten, wie gut lesbar nebeneinander passen. Liefert das Gitter und die Breite einer Karte. */
 function gitter(anzahl, platz, kleinste = 300) {
   const n = Math.max(1, Math.min(anzahl, Math.floor((platz + 18) / (kleinste + 18)))), g = el('div', { className: 'gitter' });
@@ -67,7 +75,7 @@ function gitter(anzahl, platz, kleinste = 300) {
   return [g, Math.min(640, (platz - 18 * (n - 1)) / n)];
 }
 
-// ---------------------------------------------------------------- 1 Farbkarten
+// ---------------------------------------------------------------- 1 Karten
 
 function farbkarten(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
@@ -98,7 +106,7 @@ function rolle({ w, s }, l) {
 function zaehlwerk(liste, platz, n) {
   const [g, b] = gitter(n, platz), W = b - 42;
   g.append(...liste.map(l => { const k = verweis(l, 'werkkarte', kopf(l), l.da ? [bild(uhr(l)), el('div', { className: 'klein mitte' }, l.vergleich, l.a.davor > 0 && el('span', { className: 'leise', textContent: ' (Strich am Bogen)' })), l.vorjahr && el('div', { className: 'klein mitte', 'data-tipp': jahrestipp(l), textContent: l.vorjahr })] : el('p', { className: 'leise', textContent: fehlt(l) }),
-    l.staende.length > 0 && el('div', { className: 'werke' }, l.staende.map(x => rolle(x, l))), el('div', { className: 'unten12' }, l.da && [legende(l, l.nurEin ? '12 Monate Einspeisung:' : '12 Monate:'), bild(saeulen(l, W, Math.max(96, Math.min(190, W * .3))))], fusszeile(l))); k.style.setProperty('--f', `var(--${farbe(l)})`); return k; }));
+    l.staende.length > 0 && el('div', { className: 'werke' }, l.staende.map(x => rolle(x, l))), el('div', { className: 'unten12' }, l.da && [legende(l, l.nurEin ? '12 Monate Einspeisung:' : '12 Monate:'), bild(saeulen(l, W, Math.max(96, Math.min(190, W * .3))))], fusszeile(l))); (k.querySelector?.('.werkkarte') ?? k).style.setProperty('--f', `var(--${farbe(l)})`); return k; }));
   return g;
 }
 
@@ -192,10 +200,10 @@ function haus(liste, platz, n, art) {
 
 // ---------------------------------------------------------------- Auswahl
 
-/** platz: verfügbare Breite in Punkten. Stillgelegte Zähler stehen am Ende. Gehören die Zähler zu mehreren Immobilien, bekommt jede ihren Abschnitt. */
-export function uebersichtZeigen(art, zaehler, platz, immobilien = []) {
+/** klappen = { zu: [Nummern], stellen(nummer, zu) }, nur am iPhone. platz: verfügbare Breite in Punkten. Stillgelegte Zähler stehen am Ende. Gehören die Zähler zu mehreren Immobilien, bekommt jede ihren Abschnitt. */
+export function uebersichtZeigen(art, zaehler, platz, immobilien = [], klappen = null) {
   platz = Math.max(260, platz);
-  const liste = [...zaehler].sort((a, b) => b.aktiv - a.aktiv).map(z => ({ ...lage(z), haupt: zaehler.find(h => h.id === z.haupt_id) }));
+  const liste = [...zaehler].sort((a, b) => b.aktiv - a.aktiv).map(z => ({ ...lage(z), haupt: zaehler.find(h => h.id === z.haupt_id), klappen }));
   const zeichnen = { zaehlwerk, haus }[art] ?? farbkarten, teile = immobilien.map(i => [i, liste.filter(l => l.z.immobilie_id === i.id)]).filter(t => t[1].length);
   if (teile.length < 2) return zeichnen(liste, platz, liste.length, teile[0]?.[0].art ?? 'haus');
   const n = Math.max(...teile.map(t => t[1].length));
@@ -207,7 +215,7 @@ const SKIZZE = {
   zaehlwerk: ['gas', 'wasser', 'strom'].map((f, i) => `<rect x="${6 + i * 38}" y="8" width="34" height="56" rx="5" fill="var(--karte)" stroke="var(--rand)"/><path d="M${13 + i * 38} 36a11 11 0 1 1 20 0" fill="none" stroke="var(--${f})" stroke-width="4"/><path d="M${23 + i * 38} 32l5-6" stroke="var(--text)" stroke-width="2"/><rect x="${11 + i * 38}" y="46" width="24" height="10" rx="2" fill="#20272d"/>${[0, 1, 2].map(n => `<rect x="${13 + i * 38 + n * 7}" y="48" width="6" height="6" fill="${n > 1 ? '#d23a30' : '#fff'}"/>`).join('')}`).join(''),
   haus: `<rect x="6" y="8" width="110" height="56" rx="5" fill="${ld('#cfe3f5', '#1b2f47')}"/><path d="M6 48h110v11a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5z" fill="${ld('#bda996', '#4b4037')}"/><path d="M42 32h38v26H42z" fill="${ld('#fdfaf5', '#3d3a33')}"/><path d="M36 33 61 14l25 19z" fill="${ld('#54636f', '#77858f')}"/><path d="M6 54h36" stroke="var(--gas)" stroke-width="3"/><path d="M80 54h36" stroke="var(--wasser)" stroke-width="3"/><path d="M80 38q20 0 36-10" fill="none" stroke="var(--strom)" stroke-width="3"/>`,
 };
-export const uebersichtwahl = (jetzt, tun) => el('div', { className: 'symbolwahl', role: 'group', ariaLabel: 'Übersicht' }, Object.entries(UEBERSICHTEN).map(([art, name]) => el('button', { type: 'button', ariaPressed: String(art === jetzt), onclick: () => tun(art) }, bild(`<svg class="skizze" viewBox="0 0 122 72" width="150" aria-hidden="true">${SKIZZE[art]}</svg>`), name)));
+export const uebersichtwahl = (jetzt, tun) => el('div', { className: 'symbolwahl dreier', role: 'group', ariaLabel: 'Übersicht' }, Object.entries(UEBERSICHTEN).map(([art, name]) => el('button', { type: 'button', ariaPressed: String(art === jetzt), onclick: () => tun(art) }, bild(`<svg class="skizze" viewBox="0 0 122 72" width="150" aria-hidden="true">${SKIZZE[art]}</svg>`), name)));
 
 export const THEMEN = [['system', 'Wie das Gerät'], ['hell', 'Hell'], ['dunkel', 'Dunkel']];
 export function themaStellen(art) {

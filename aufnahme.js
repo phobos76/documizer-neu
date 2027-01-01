@@ -1,6 +1,6 @@
 // Stand vom Foto erfassen: Foto wählen, Ziffern in den Rahmen schieben, gelesenen Stand prüfen, speichern.
 import { el, zahl, heute, melden, dialog } from './grund.js';
-import { knopf, wahl, datumsfeld, werkname } from './ansichten.js';
+import { knopf, wahl, datumsfeld, voll, werkname } from './ansichten.js';
 import { symbol, symbolknopf } from './symbole.js';
 import { foto, suchen, lesen } from './lesen.js';
 import { zahl as alsZahl } from './pruefen.js';
@@ -18,8 +18,8 @@ export function fotofeld(kamera, text, gewaehlt, beschriftet) {
 export function zaehlerWaehlen(zaehler, gewaehlt) {
   const d = document.getElementById('dialog'), zu = () => d.close();
   d.setAttribute('aria-labelledby', 'dialogtitel');
-  d.replaceChildren(el('h2', { id: 'dialogtitel', textContent: 'Welchen Zähler fotografierst du?', tabIndex: -1 }), zaehler.map(z => el('div', { className: 'reihe' }, el('div', {}, el('b', {}, el('span', { className: 'punkt', farbe: z.art }), z.name)),
-    fotofeld(true, `${z.name}: Foto aufnehmen`, f => { zu(); gewaehlt(z, f); }, 'Foto'), fotofeld(false, `${z.name}: vorhandenes Foto wählen`, f => { zu(); gewaehlt(z, f); })))
+  d.replaceChildren(el('h2', { id: 'dialogtitel', textContent: 'Welchen Zähler fotografierst du?', tabIndex: -1 }), zaehler.map(z => el('div', { className: 'reihe' }, el('div', {}, el('b', {}, el('span', { className: 'punkt', farbe: z.art }), voll(z))),
+    fotofeld(true, `${voll(z)}: Foto aufnehmen`, f => { zu(); gewaehlt(z, f); }, 'Foto'), fotofeld(false, `${voll(z)}: vorhandenes Foto wählen`, f => { zu(); gewaehlt(z, f); })))
     .reduce((a, x) => (a.append(x), a), el('div')), el('div', { className: 'unten' }, knopf('Abbrechen', zu)));
   d.showModal();
   d.querySelector('h2').focus();
@@ -111,7 +111,7 @@ export async function aufnehmen(z, werk, datei, sichern, fertig) {
       w.nachkomma > 0 && el('div', { className: 'stellen' }, el('span', { textContent: 'Ziffern im Rahmen' }), wahl('Ziffern im Rahmen', [['ohne', `${w.vorkomma}, ohne Komma`], ['mit', `${w.vorkomma} + ${w.nachkomma}`]], komm[+!!mitKomma], a => { einstellen(w, a === 'mit'); merk[w.kennung] = mitKomma; L.schreiben('werte', 'stellen', merk); bewegt(); }))].filter(Boolean));
   }
   einstellen(w);
-  dialog(z.zaehlwerke.length > 1 ? z.name : werkname(z, w), [c, werkzeug, hinweis, wahlplatz, el('div', { className: 'felder' }, el('label', {}, `Stand in ${z.einheit}`, stand), el('label', {}, 'Abgelesen am', tag))], 'Speichern', async () => {
+  dialog(z.zaehlwerke.length > 1 ? voll(z) : werkname(z, w), [c, werkzeug, hinweis, wahlplatz, el('div', { className: 'felder' }, el('label', {}, `Stand in ${z.einheit}`, stand), el('label', {}, 'Abgelesen am', tag))], 'Speichern', async () => {
     try { alsZahl(stand.value); } catch (e) { return e.message; }
     const r = await sichern({ werk: w, zaehlwerk_id: w.id, datum: tag.value, wert: stand.value, ...mehr });
     if (r.frage) { mehr.trotzdem = true; return `${r.frage} Wenn ja, tippe noch einmal auf „Speichern“.`; }

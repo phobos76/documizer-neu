@@ -24,6 +24,14 @@ export function inEuro(liste, z, richtung = 'bezug') {
 /** Alle Zählwerke einer Richtung zusammen, in der Einheit des Zählers */
 export const verbrauchVon = (z, richtung) => summe(z.zaehlwerke.filter(w => w.richtung === richtung).map(abschnitte));
 
+/** Warum es trotz eingetragener Preise keine Kosten gibt: 'stand', 'datum', 'faktor' oder '' */
+export function hindernis(z) {
+  const t = z.tarife.filter(x => x.richtung === 'bezug'), v = verbrauchVon(z, 'bezug');
+  if (!t.length || inEuro(v, z).length) return '';
+  if (!v.length) return 'stand';
+  return Math.max(...v.map(s => s.bis)) <= Math.min(...t.map(x => tagNr(x.ab))) ? 'datum' : 'faktor';
+}
+
 /** Abschläge und einmalige Zahlungen zwischen zwei Tagen, bis ausschließlich: [{ tag, betrag }] */
 export function zahlungen(z, von, bis) {
   const monatlich = z.zahlungen.filter(x => x.art === 'monatlich').sort((a, b) => a.ab < b.ab ? -1 : 1), erg = z.zahlungen.filter(x => x.art === 'einmalig').map(x => ({ tag: tagNr(x.ab), betrag: x.betrag }));
