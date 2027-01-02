@@ -126,27 +126,28 @@ export function wahl(name, moeglich, jetzt, tun) {
 // ---------------------------------------------------------------- Zeiträume für Diagramme
 
 const jahrVon = n => new Date(n * 864e5).getUTCFullYear();
-/** Punkte für ein Diagramm. quellen: [{ name, farbe, ist, soll }], soll ist die Prognose dazu. Mehrere Quellen werden gestapelt. */
-export function punkte(quellen, a) {
+/** Punkte für ein Diagramm. quellen: [{ name, farbe, ist, soll }], soll ist die Prognose dazu. Mehrere Quellen werden gestapelt. z: Zähler, dessen Abrechnungen sich wählen lassen */
+export function punkte(quellen, a, z) {
   const ist = quellen.flatMap(q => q.ist), alle = [...ist, ...quellen.flatMap(q => q.soll)];
-  const roh = a.art === 'jahre' ? R.jahre(alle).map(j => ({ von: R.erster(j.jahr, 0), bis: R.erster(j.jahr + 1, 0), name: String(j.jahr), kurz: String(j.jahr) }))
+  const roh = a.art === 'abrechnung' && z ? (alle.length ? K.perioden(z, K.abrechnungsjahr(z, Math.min(...alle.map(s => s.von))), K.abrechnungsjahr(z, Math.max(...alle.map(s => s.bis)) - 1)) : []).map(x => ({ von: x.von, bis: x.bis, name: `Abrechnung ${periodenname(z, x)}`, kurz: x.teil ? `${MONATE[+x.schluessel.slice(5, 7) - 1].slice(0, 3)} ${x.schluessel.slice(2, 4)}` : jahresname(z, x.jahr) }))
+    : a.art === 'jahre' ? R.jahre(alle).map(j => ({ von: R.erster(j.jahr, 0), bis: R.erster(j.jahr + 1, 0), name: String(j.jahr), kurz: String(j.jahr) }))
     : (a.jahr === 'alle' ? R.alleMonate(alle) : R.monate([], a.jahr)).map(m => ({ von: R.erster(m.jahr, m.monat), bis: R.erster(m.jahr, m.monat + 1), jahr: m.jahr, monat: m.monat, name: `${MONATE[m.monat]} ${m.jahr}`, kurz: MONATE[m.monat].slice(0, 3) }));
-  if (roh.length > 14 && a.art !== 'jahre') roh.forEach((m, i) => { m.kurz = m.monat === 0 || i === 0 && m.monat < 9 ? String(m.jahr) : ''; });
+  if (roh.length > 14 && a.art === 'monate') roh.forEach((m, i) => { m.kurz = m.monat === 0 || i === 0 && m.monat < 9 ? String(m.jahr) : ''; });
   return roh.map(p => {
     const teile = quellen.map(q => { const t = R.zeitraum(q.ist, p.von, p.bis), s = R.zeitraum(q.soll, p.von, p.bis); return { name: q.name, farbe: q.farbe, menge: t.menge, tage: t.tage, genau: t.genau, prog: s.menge, progTage: s.tage }; });
     const mit = teile.filter(t => t.tage + t.progTage), s = f => teile.reduce((x, t) => x + t[f], 0), e = { ...p, ganz: p.bis - p.von, menge: s('menge'), prog: s('prog'), tage: Math.min(...mit.map(t => t.tage + t.progTage), mit.length ? Infinity : 0), progTage: Math.max(...teile.map(t => t.progTage)), genau: mit.every(t => t.genau) };
     e.tage = Math.max(0, e.tage - e.progTage);
     return quellen.length > 1 ? { ...e, teile } : e;
-  }).filter(p => a.art !== 'jahre' || p.tage || p.progTage >= p.ganz);          // ein angebrochenes künftiges Jahr sähe zu niedrig aus
+  }).filter(p => a.art === 'monate' || p.tage || p.progTage >= p.ganz);          // ein angebrochenes künftiges Jahr sähe zu niedrig aus
 }
 
 /** Auswahl über dem Diagramm. Liefert die Bedienelemente und stellt a auf gültige Werte. */
-function zeitwahl(quellen, a, setzen, linieGeht = true) {
+function zeitwahl(quellen, a, setzen, mitAbrechnung) {
   const jahre = R.jahre(quellen.flatMap(q => [...q.ist, ...q.soll])).map(j => j.jahr), letztes = jahrVon(Math.max(...quellen.flatMap(q => q.ist.map(s => s.bis))) - 1);
   if (a.jahr !== 'alle' && !jahre.includes(a.jahr)) a.jahr = letztes;
   return [a.art === 'monate' && jahre.length > 1 && el('select', { ariaLabel: 'Jahr', onchange: e => setzen({ jahr: e.target.value === 'alle' ? 'alle' : +e.target.value }) }, el('option', { value: 'alle', textContent: 'Alle', selected: a.jahr === 'alle' }), [...jahre].reverse().map(j => el('option', { value: j, textContent: j, selected: j === a.jahr }))),
-    wahl('Zeitraum', [['monate', 'Monate'], ['jahre', 'Jahre']], a.art, art => setzen({ art })),
-    linieGeht && el('div', { className: 'wahl', role: 'group', ariaLabel: 'Diagramm' }, [['saeulen', 'Säulen'], ['linie', 'Linie']].map(([w, t]) => { const k = symbolknopf(w, t, () => setzen({ form: w })); k.ariaPressed = String((a.form ?? 'saeulen') === w); return k; }))];
+    wahl('Zeitraum', [['monate', 'Monate'], ['jahre', 'Jahre'], ...mitAbrechnung ? [['abrechnung', 'Abrechnung']] : []], a.art, art => setzen({ art })),
+    el('div', { className: 'wahl', role: 'group', ariaLabel: 'Diagramm' }, [['saeulen', 'Säulen'], ['linie', 'Linie']].map(([w, t]) => { const k = symbolknopf(w, t, () => setzen({ form: w })); k.ariaPressed = String((a.form ?? 'saeulen') === w); return k; }))];
 }
 const prognoseknopf = (a, setzen) => { const k = bildknopf('prognose', 'Prognose', () => setzen(a.prognose ? { prognose: false } : { prognose: true, jahr: 'alle' }), 'schalter'); k.ariaPressed = String(!!a.prognose); k.dataset.tipp = 'Erwartete Werte für die nächsten 12 Monate'; return k; };
 
@@ -174,7 +175,7 @@ function standverlauf(z, a, setzen, schalter) {
 }
 
 /** Diagramm und Tabelle. a merkt sich die gewählte Ansicht, neu() zeichnet danach neu. */
-export function verbrauch(z, a, neu) {
+export function verbrauch(z, a, neu, haupt) {
   const setzen = w => { Object.assign(a, w); neu(); }, teil = el('section', { className: 'karte' }), masse = [['menge', z.einheit]], schalter = (ein, mehr) => wahl('Darstellung', [['verbrauch', ein ? 'Einspeisung' : 'Verbrauch'], ['stand', 'Zählerstand']], a.was ?? 'verbrauch', was => setzen({ was, ...mehr }));      // mehr: dasselbe Zählwerk in der anderen Darstellung
   a.art ??= 'monate';
   if (a.was === 'stand') { teil.append(...standverlauf(z, a, setzen, schalter).filter(Boolean)); return teil; }
@@ -185,12 +186,12 @@ export function verbrauch(z, a, neu) {
   const um = l => mass === 'euro' ? K.inEuro(l, z, r.richtung) : mass === 'kwh' ? R.inKwh(l, z.faktoren) : l, ist = um(r.roh), p = a.prognose ? R.prognose(r.roh, 12, R.pause(z), z.heizzeiten) : null, farbe = r.richtung === 'einspeisung' ? 'einspeisung' : z.art, quellen = [{ farbe, ist, soll: p ? um(p.liste) : [] }];
   if (!ist.length) teil.append(el('div', { className: 'kopf' }, el('h2', { textContent: r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch' }), schalter(r.richtung === 'einspeisung')), el('p', { className: 'leise', textContent: 'Für die Auswertung braucht es mindestens zwei Ablesungen.' }));
   else {
-    const bedienung = zeitwahl(quellen, a, setzen), liste = punkte(quellen, a), titel = (mass === 'euro' ? r.name : r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch') + (a.art === 'jahre' ? ' pro Jahr' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`);
+    const bedienung = zeitwahl(quellen, a, setzen, true), liste = punkte(quellen, a, haupt ?? z), titel = (mass === 'euro' ? r.name : r.richtung === 'einspeisung' ? 'Einspeisung' : 'Verbrauch') + (a.art === 'jahre' ? ' pro Jahr' : a.art === 'abrechnung' ? ' pro Abrechnung' : a.jahr === 'alle' ? ' pro Monat' : ` ${a.jahr}`);
     teil.append(...[el('div', { className: 'kopf' }, el('h2', { textContent: `${titel} in ${einheit === '€' ? 'Euro' : einheit}` }), schalter(r.richtung === 'einspeisung', { standwerk: mass === 'euro' ? Math.max(0, z.zaehlwerke.findIndex(w => w.richtung === r.richtung)) : Math.max(0, alle.indexOf(r) - alle.length + z.zaehlwerke.length) }),
       alle.length > 1 && el('select', { ariaLabel: 'Zählwerk', onchange: e => setzen({ reihe: +e.target.value }) }, alle.map((x, i) => el('option', { value: i, textContent: x.name, selected: x === r }))),
       bedienung, masse.length > 1 && wahl('Einheit', masse, mass, w => setzen({ mass: w, reihe: w !== 'euro' && mass !== 'euro' ? a.reihe : Math.max(0, (w === 'euro' ? geld : reihen(z)).findIndex(x => x.richtung === r.richtung)) })), prognoseknopf(a, setzen)),
-    diagramm(liste, { einheit, farbe, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie', heizzeiten: a.art === 'jahre' ? [] : z.heizzeiten }),
-    a.art !== 'jahre' && z.heizzeiten?.length > 0 && el('p', { className: 'klein legende' }, el('span', {}, el('span', { className: 'punkt heizung' }), 'Heizung eingeschaltet')), ...legende(liste, a, p), a.prognose && (p ? p.grob && el('p', { className: 'klein leise', textContent: GROB }) : el('p', { className: 'klein leise', textContent: 'Für eine Prognose braucht es Ablesungen über mindestens vier Wochen.' })),
+    diagramm(liste, { einheit, farbe, titel: `${voll(z)}: ${titel}`, breite: breite(), linie: a.form === 'linie', heizzeiten: a.art === 'monate' ? z.heizzeiten : [] }),
+    a.art === 'monate' && z.heizzeiten?.length > 0 && el('p', { className: 'klein legende' }, el('span', {}, el('span', { className: 'punkt heizung' }), 'Heizung eingeschaltet')), ...legende(liste, a, p), a.prognose && (p ? p.grob && el('p', { className: 'klein leise', textContent: GROB }) : el('p', { className: 'klein leise', textContent: 'Für eine Prognose braucht es Ablesungen über mindestens vier Wochen.' })),
     tabelle(liste.filter(x => x.tage + x.progTage), einheit)].filter(Boolean));
   }
   return teil;
@@ -223,7 +224,7 @@ export function heizDialog(an, sichern) {
 
 /** Salz für die Enthärtungsanlage: Auswertung und jedes Nachfüllen mit Menge und Preis. alle: alle Zähler. tun: { eintragen(eintrag?), loeschen(eintrag) } */
 export function salzkarte(z, alle, tun = {}, unterwegs = 0) {
-  const l = [...z.salz ?? []].reverse(), kg = w => `${zahl(w, 2, 0)} kg`, summe = f => l.reduce((s, x) => s + (f(x) ?? 0), 0), ohne = l.filter(x => x.preis === null).length, r = l.length > 0 && R.salzlage(l, K.enthaertet(z, alle)), garten = K.dahinter(z, alle).length > 0;
+  const l = [...z.salz ?? []].reverse(), kg = w => `${zahl(w, 2, 0)} kg`, summe = f => l.reduce((s, x) => s + (f(x) ?? 0), 0), ohne = l.filter(x => x.preis === null).length, r = l.length > 0 && R.salzlage(l, K.enthaertet(z, alle)), garten = K.dahinter(z, alle).some(K.hart);
   const mehr = r && r.zuletzt && r.proM3 && r.zuletzt > r.proM3 * 1.3;
   return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Salz' }), tun.eintragen && bildknopf('salz', 'Salz nachgefüllt …', () => tun.eintragen())),
     unterwegs > 0 && el('p', { className: 'klein leise', textContent: unterwegs === 1 ? 'Ein Eintrag wartet auf den PC.' : `${unterwegs} Einträge warten auf den PC.` }),
@@ -307,6 +308,8 @@ const ergebnisname = a => `${a.prognose ? 'Voraussichtl. ' : ''}${a.ergebnis < 0
 const lueckig = a => a.fehlt > 31;
 
 const jahresname = (z, j) => (z.abrechnung || '01-01') === '01-01' ? String(j) : `${j}/${String(j + 1).slice(2)}`;
+/** Kurzer Name einer Abrechnung, bei einem Anbieterwechsel mit dem Anbieter */
+export const periodenname = (z, x) => jahresname(z, x.jahr) + (x.teil ? ` ${x.anbieter || `ab ${datum(x.schluessel)}`}` : '');
 /** Woraus sich eine Erstattung ergibt: gezählte Menge, Gebühr und Zeitraum */
 function gezaehlt(e, einheit) {
   const n = e.filter(x => x.tage > 0), gleich = f => n.every(x => x[f] === n[0][f]), m = n.reduce((s, x) => s + x.menge, 0);
@@ -317,13 +320,13 @@ function gezaehlt(e, einheit) {
 
 /** Ein Abrechnungsjahr: Kosten, Prognose und Abschläge. tun() öffnet die Wahl des Beginns, am iPhone fehlt es. */
 export function abrechnung(z, a, neu, tun, alle = []) {
-  const jahre = K.abrechnungsjahre(z);
-  if (!jahre.length) return null;
-  if (!jahre.includes(a.abrechnung)) a.abrechnung = jahre[Math.min(1, jahre.length - 1)];
-  const r = K.abrechnung(z, heute(), a.abrechnung), e = K.dahinter(z, alle).map(u => K.erstattung(u, z, a.abrechnung)).filter(x => x?.gebuehr), zurueck = e.reduce((s, x) => s + (x.ein?.betrag ?? x.betrag), 0), da = e.length > 0 && e.every(x => x.ein?.betrag != null), mitErstattung = e.some(x => x.tage > 0 || x.ein?.betrag != null);
-  return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Abrechnung' }), el('select', { ariaLabel: 'Abrechnungsjahr', onchange: e => { a.abrechnung = +e.target.value; neu(); } }, jahre.map(j => el('option', { value: j, textContent: jahresname(z, j), selected: j === a.abrechnung }))), tun && symbolknopf('stift', 'Beginn des Abrechnungsjahrs ändern', tun)),
-    el('p', { className: 'klein leise', textContent: `${datum(r.von)} bis ${datum(r.bis)}` }),
-    el('div', { className: 'kacheln' }, r.bekanntBis && r.prognose > 0 && kachel(`Kosten bis ${datum(r.bekanntBis)}`, euro(r.bisher)), kachel(r.prognose ? 'Erwartete Kosten im ganzen Jahr' : 'Kosten', euro(r.erwartet), `Verbrauch ${euro(r.arbeit)}, Grundpreis ${euro(r.grund)}`),
+  const liste = K.abrechnungen(z);
+  if (!liste.length) return null;
+  if (!liste.some(x => x.schluessel === a.abrechnung)) a.abrechnung = K.abrechnung(z, heute())?.schluessel ?? liste[0].schluessel;
+  const r = K.abrechnung(z, heute(), a.abrechnung), e = K.dahinter(z, alle).map(u => K.erstattung(u, z, r.jahr)).filter(x => x?.gebuehr), zurueck = e.reduce((s, x) => s + (x.ein?.betrag ?? x.betrag), 0), da = e.length > 0 && e.every(x => x.ein?.betrag != null), mitErstattung = e.some(x => x.tage > 0 || x.ein?.betrag != null);
+  return el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Abrechnung' }), el('select', { ariaLabel: 'Abrechnung', onchange: e => { a.abrechnung = e.target.value; neu(); } }, liste.map(x => el('option', { value: x.schluessel, textContent: periodenname(z, x), selected: x.schluessel === a.abrechnung }))), tun && symbolknopf('stift', 'Beginn des Abrechnungsjahrs ändern', tun)),
+    el('p', { className: 'klein leise', textContent: `${datum(r.von)} bis ${datum(r.bis)}${r.geteilt ? `. In diesem Abrechnungsjahr hat der Anbieter gewechselt, deshalb gibt es zwei Abrechnungen.` : ''}` }),
+    el('div', { className: 'kacheln' }, r.bekanntBis && r.prognose > 0 && kachel(`Kosten bis ${datum(r.bekanntBis)}`, euro(r.bisher)), kachel(r.prognose ? r.geteilt ? 'Erwartete Kosten in dieser Zeit' : 'Erwartete Kosten im ganzen Jahr' : 'Kosten', euro(r.erwartet), `Verbrauch ${euro(r.arbeit)}, Grundpreis ${euro(r.grund)}`),
       r.termine > 0 && kachel('Abschläge und Zahlungen', euro(r.abschlaege), r.offen ? `davon ${euro(r.bezahlt)} bis heute fällig` : ''),
       r.termine > 0 && !lueckig(r) && kachel(ergebnisname(r), euro(Math.abs(r.ergebnis)), '', r.ergebnis < 0 ? 'minus' : 'plus'), r.verguetung !== null && kachel('Vergütung für Einspeisung', euro(r.verguetung), 'bisher, nicht eingerechnet'),
       mitErstattung && [kachel(da || e.every(x => x.fertig) ? 'Erstattung Abwasser' : 'Erstattung Abwasser bisher', euro(zurueck), da ? 'erhalten' : gezaehlt(e, z.einheit)), !lueckig(r) && !r.prognose && e.every(x => x.fertig || x.ein?.betrag != null) && kachel('Kosten nach Erstattung', euro(r.erwartet - zurueck))]),
@@ -350,14 +353,16 @@ export function nachgelagert(z, haupt, tun) {
 }
 
 const jeEinheit = t => t.je === 'kWh' ? `${zahl(t.preis * 100, 4, 2)} ct/kWh` : `${zahl(t.preis, 4, 2)} €/${t.je}`;
+const JE = { tage: ['Tag', 'Tage'], wochen: ['Woche', 'Wochen'], monate: ['Monat', 'Monate'] };
+const vertragstext = t => [t.garantie && `Preisgarantie bis ${datum(t.garantie)}`, t.ende && `Läuft bis ${datum(t.ende)}`, t.kuendigung > 0 && `Kündigungsfrist ${t.kuendigung} ${JE[t.kuendigung_je][+(t.kuendigung > 1)]}`].filter(Boolean);
 /** Preise und Abschläge. tun = { tarif(t?), zahlung(x?), loeschen(tabelle, eintrag) }, am iPhone fehlt es. */
 export function preise(z, tun) {
   const ein = z.zaehlwerke.some(w => w.richtung === 'einspeisung'), tat = (tabelle, oeffnen, x) => tun && el('td', { className: 'tun' }, symbolknopf('stift', 'Ändern', () => oeffnen(x)), symbolknopf('tonne', 'Löschen', () => tun.loeschen(tabelle, x), 'gefahr')), kopf = (...t) => el('thead', {}, el('tr', {}, t.map(([x, k]) => el('th', { textContent: x, className: k ?? '' })), tun && el('th', { ariaLabel: 'Ändern' })));
   const wasser = z.art === 'wasser', kwhFehlt = z.einheit !== 'kWh' && !z.faktoren.length && z.tarife.some(t => t.je === 'kWh');
   return [el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Preise' }), tun && bildknopf('plus', 'Preis eintragen', () => tun.tarif())),
     kwhFehlt && el('p', { className: 'warnung', textContent: `Der Preis gilt je kWh. Trage noch ${z.umrechnung?.length ? 'den Brennwert' : 'Brennwert und Zustandszahl'} ein, dann kann Meterizer die Kosten berechnen.` }),
-    !z.tarife.length ? el('p', { className: 'leise', textContent: tun ? `Mit ${wasser ? 'den Preisen für Frischwasser und Abwasser' : 'Arbeitspreis und Grundpreis'} von deiner Rechnung berechnet Meterizer die Kosten.` : 'Preise trägst du am PC ein.' })
-      : el('table', {}, kopf(['Gültig ab'], ...ein ? [['Für']] : [], ...z.tarife.some(t => t.anbieter) ? [['Anbieter']] : [], [wasser ? 'Frischwasser' : 'Arbeitspreis', 'zahl'], ...wasser ? [['Abwasser', 'zahl']] : [], ['Grundpreis', 'zahl']), el('tbody', {}, [...z.tarife].reverse().map(t => el('tr', {}, el('td', { textContent: datum(t.ab) }), ein && el('td', { textContent: t.richtung === 'bezug' ? 'Bezug' : 'Einspeisung' }), z.tarife.some(x => x.anbieter) && el('td', { textContent: t.anbieter }), el('td', { className: 'zahl', textContent: jeEinheit(t) }), wasser && el('td', { className: 'zahl', textContent: t.abwasser ? jeEinheit({ je: t.je, preis: t.abwasser }) : '' }), el('td', { className: 'zahl', textContent: t.grund ? `${euro(t.grund)} im ${t.grund_je === 'monat' ? 'Monat' : 'Jahr'}` : '' }), tat('tarif', tun?.tarif, t)))))),
+    !z.tarife.length ? el('p', { className: 'leise', textContent: tun ? `Mit ${wasser ? 'den Preisen für Frischwasser und Abwasser' : 'Arbeitspreis und Grundpreis'} von deiner Rechnung berechnet Meterizer die Kosten.` : z.fremd ? 'Dort sind noch keine Preise eingetragen.' : 'Preise trägst du am PC ein.' })
+      : el('table', {}, kopf(['Gültig ab'], ...ein ? [['Für']] : [], ...z.tarife.some(t => t.anbieter) ? [['Anbieter']] : [], ...z.tarife.some(t => t.garantie || t.ende) ? [['Vertrag']] : [], [wasser ? 'Frischwasser' : 'Arbeitspreis', 'zahl'], ...wasser ? [['Abwasser', 'zahl']] : [], ['Grundpreis', 'zahl']), el('tbody', {}, [...z.tarife].reverse().map(t => el('tr', {}, el('td', { textContent: datum(t.ab) }), ein && el('td', { textContent: t.richtung === 'bezug' ? 'Bezug' : 'Einspeisung' }), z.tarife.some(x => x.anbieter) && el('td', { textContent: t.anbieter }), z.tarife.some(x => x.garantie || x.ende) && el('td', { className: 'klein' }, vertragstext(t).map(s => el('div', { textContent: s }))), el('td', { className: 'zahl', textContent: jeEinheit(t) }), wasser && el('td', { className: 'zahl', textContent: t.abwasser ? jeEinheit({ je: t.je, preis: t.abwasser }) : '' }), el('td', { className: 'zahl', textContent: t.grund ? `${euro(t.grund)} im ${t.grund_je === 'monat' ? 'Monat' : 'Jahr'}` : '' }), tat('tarif', tun?.tarif, t)))))),
   (tun || z.zahlungen.length > 0) && el('section', { className: 'karte' }, el('div', { className: 'kopf' }, el('h2', { textContent: 'Abschläge und Zahlungen' }), tun && bildknopf('plus', 'Zahlung eintragen', () => tun.zahlung())),
     !z.zahlungen.length ? el('p', { className: 'leise', textContent: 'Mit deinen Abschlägen zeigt Meterizer, ob eine Nachzahlung oder ein Guthaben zu erwarten ist.' })
       : el('table', {}, kopf(['Zeitraum'], ['Betrag', 'zahl'], ['Notiz']), el('tbody', {}, [...z.zahlungen].reverse().map(x => el('tr', {}, el('td', { textContent: x.art === 'einmalig' ? datum(x.ab) : `monatlich ab ${datum(x.ab)}${x.bis ? ` bis ${datum(x.bis)}` : ''}` }), el('td', { className: 'zahl', textContent: euro(x.betrag) }), el('td', { className: 'klein leise', textContent: x.notiz }), tat('zahlung', tun?.zahlung, x))))))].filter(Boolean);
@@ -388,11 +393,14 @@ export function kostenseite(zaehler, a, neu) {
 
 /** tun(zählwerk, stand) liefert Knöpfe für die Zeile. Ohne tun lässt sich hier nichts ändern. */
 const ZEILEN = 40;
-export const HERKUNFT = { pc: 'Manuell, PC', iphone: 'Manuell, iOS', ecotracker: 'EcoTracker', csv: 'CSV-Import' };
-export function staendeliste(z, tun) {
+export const HERKUNFT = { pc: 'Manuell, PC', iphone: 'Manuell, iOS', ecotracker: 'EcoTracker', csv: 'CSV-Import', gast: 'Geteilt eingetragen' };
+/** klapp = { zu, stellen(zu) }: Zugeklappt bleiben der letzte Stand und die Zahl der Einträge stehen. Die Seite wird dabei nicht neu aufgebaut. */
+export function staendeliste(z, tun, klapp) {
   const geraet = Object.fromEntries(z.geraete.map(g => [g.id, g.nummer])), mehrere = z.zaehlwerke.length > 1, zeilen = z.zaehlwerke.flatMap(w => w.staende.map((s, i) => ({ s, w, vor: w.staende[i - 1] }))), notiz = s => [s.wartet && 'wartet auf den PC', s.notiz, z.geraete.length > 1 && geraet[s.geraet_id] && `Zähler ${geraet[s.geraet_id]}`].filter(Boolean).join(', '), notizen = zeilen.some(x => notiz(x.s));
   zeilen.sort((a, b) => a.s.datum < b.s.datum ? 1 : a.s.datum > b.s.datum ? -1 : b.s.geraet_id - a.s.geraet_id || a.w.id - b.w.id);
-  return el('section', { className: 'karte' }, el('h2', { textContent: 'Zählerstände' }), !zeilen.length ? el('p', { className: 'leise', textContent: 'Noch keine Ablesung.' }) : el('table', {},
+  if (!zeilen.length) return el('section', { className: 'karte' }, el('h2', { textContent: 'Zählerstände' }), el('p', { className: 'leise', textContent: 'Noch keine Ablesung.' }));
+  const kurz = el('p', { className: 'leise kurzstand' }, z.zaehlwerke.filter(w => w.staende.length).map(w => { const s = w.staende.at(-1); return el('span', { textContent: `${mehrere ? w.name : 'Letzter Stand'}: ${zahl(s.wert, w.nachkomma)} ${z.einheit} am ${datum(s.datum)}` }); }), el('span', { textContent: zeilen.length === 1 ? '1 Eintrag' : `${zeilen.length} Einträge` }));
+  const kopf = el('div', { className: 'kopf' }, el('h2', { textContent: 'Zählerstände' })), inhalt = el('div', {}, el('table', {},
     el('thead', {}, el('tr', {}, el('th', { textContent: 'Datum' }), mehrere && el('th', { textContent: 'Zählwerk' }), el('th', { className: 'zahl', textContent: `Stand in ${z.einheit}` }), el('th', { className: 'zahl', textContent: z.zaehlwerke.every(w => w.richtung === 'bezug') ? 'Verbrauch' : 'Menge' }), notizen && el('th', { textContent: 'Notiz' }), tun && el('th', { ariaLabel: 'Ändern' }))),
     el('tbody', {}, zeilen.map(({ s, w, vor }, i) => {
       const gleich = vor && vor.geraet_id === s.geraet_id, v = gleich && s.wert - vor.wert + (s.ueberlauf ? 10 ** w.vorkomma : 0);
@@ -400,4 +408,14 @@ export function staendeliste(z, tun) {
         notizen && el('td', { className: 'klein leise', textContent: notiz(s) }),
         tun && el('td', { className: 'tun' }, tun(w, s)));
     }))), zeilen.length > ZEILEN && knopf(`Alle ${zeilen.length} Stände zeigen`, e => { e.target.parentNode.querySelectorAll('tr[hidden]').forEach(t => { t.hidden = false; }); e.target.remove(); }));
+  const stellen = zu => {
+    const b = symbolknopf(zu ? 'zu' : 'auf', zu ? 'Zählerstände ausklappen' : 'Zählerstände einklappen', () => { klapp.stellen(!zu); stellen(!zu); kopf.lastChild.focus({ preventScroll: true }); }, 'klapp');
+    b.ariaExpanded = String(!zu);
+    kopf.querySelector('.klapp')?.remove();
+    kopf.append(b);
+    inhalt.hidden = zu;
+    kurz.hidden = !zu;
+  };
+  stellen(!!klapp.zu);
+  return el('section', { className: 'karte staende' }, kopf, kurz, inhalt);
 }

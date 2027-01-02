@@ -12,15 +12,12 @@ export const rhythmus = monate => WIEDER.find(w => w[0] === monate)[1].replace(/
 export const tageBis = (f, jetzt) => tagNr(f.faellig) - tagNr(jetzt);
 export const wann = n => n === 0 ? 'heute' : n === 1 ? 'morgen' : n > 1 ? `in ${n} Tagen` : n === -1 ? 'seit gestern überfällig' : `seit ${-n} Tagen überfällig`;
 /** Was jetzt ansteht: überfällig oder innerhalb der gewünschten Tage vorher */
-export const anstehend = (fristen = [], jetzt = heute(), ab = f => f.vorlauf) => fristen.filter(f => !f.fertig && tageBis(f, jetzt) <= ab(f)).sort((a, b) => a.faellig < b.faellig ? -1 : 1);
+export const anstehend = (fristen = [], jetzt = heute()) => fristen.filter(f => !f.fertig && tageBis(f, jetzt) <= f.vorlauf).sort((a, b) => a.faellig < b.faellig ? -1 : 1);
 
-/** So viele Tage vorher steht jede Erinnerung in der Übersicht, auch wenn sie erst später erinnern soll */
-export const VORSCHAU = 30;
-export const demnaechst = (fristen, jetzt) => anstehend(fristen, jetzt, f => Math.max(VORSCHAU, f.vorlauf));
 
 /** Der letzte Stand des Zählers, damit man ihn beim Melden gleich zur Hand hat */
 const standText = z => z.zaehlwerke.map(w => { const s = w.staende.at(-1); return s && `${z.zaehlwerke.length > 1 ? `${w.name} ` : ''}${zahl(s.wert, w.nachkomma)} ${z.einheit} am ${datum(s.datum)}`; }).filter(Boolean).join(', ');
-const dazu = (f, zaehler) => { const z = zaehler.find(z => z.id === f.zaehler_id), s = z && standText(z); return [z && el('div', { className: 'klein' }, el('a', { href: `#zaehler/${z.id}`, textContent: z.voll ?? z.name }), s ? `: ${s}` : ': noch kein Stand'), f.notiz && el('div', { className: 'klein leise', textContent: f.notiz }), /^https?:\/\//.test(f.link ?? '') && el('div', { className: 'klein' }, el('a', { href: f.link, target: '_blank', rel: 'noreferrer', textContent: `${new URL(f.link).hostname} öffnen` }))]; };
+const dazu = (f, zaehler) => { const z = zaehler.find(z => z.id === f.zaehler_id), s = z && standText(z); return [z && el('div', { className: 'klein' }, el('a', { href: `#zaehler/${z.id}`, textContent: z.voll ?? z.name }), s ? `: ${s}` : ': noch kein Stand'), f.notiz && el('div', { className: 'klein fristnotiz', textContent: `→ ${f.notiz}` }), /^https?:\/\//.test(f.link ?? '') && el('div', { className: 'klein' }, el('a', { href: f.link, target: '_blank', rel: 'noreferrer', textContent: `${new URL(f.link).hostname} öffnen` }))]; };
 const lage = (f, jetzt) => { const n = tageBis(f, jetzt); return el('span', { className: n < 0 ? 'fehler' : n <= f.vorlauf ? 'offen-geld' : 'leise', textContent: `${datum(f.faellig)}, ${wann(n)}` }); };
 
 /** Dazu die Erinnerungen, die Meterizer selbst berechnet: Salz nachfüllen, sobald es zweimal eingetragen ist. Wer es ein Vierteljahr lang nicht tut, hat die Anlage wohl nicht mehr. */
@@ -32,9 +29,9 @@ const abhakknopf = (f, tun) => f.salz ? knopf('Nachgefüllt …', () => tun(f)) 
 
 /** Karte in der Übersicht, nur wenn in nächster Zeit etwas fällig ist */
 export function fristenstreifen(fristen, zaehler, erledigen) {
-  const jetzt = heute(), l = demnaechst(fristen, jetzt);
-  return l.length > 0 && el('section', { className: 'karte fristen' }, el('div', { className: 'kopf' }, symbol('fristen'), el('h2', { textContent: l.length === 1 ? 'Nächste Erinnerung' : 'Nächste Erinnerungen' })),
-    l.map(f => el('div', { className: 'frist' }, el('div', {}, el('b', { textContent: f.titel }), el('div', { className: 'klein' }, lage(f, jetzt)), dazu(f, zaehler)), erledigen && abhakknopf(f, erledigen))));
+  const jetzt = heute(), l = anstehend(fristen, jetzt);
+  return l.length > 0 && el('section', { className: 'karte fristen auffallend' }, el('div', { className: 'kopf' }, symbol('fristen'), el('h2', { textContent: l.length === 1 ? 'Nächste Erinnerung' : 'Nächste Erinnerungen' })),
+    l.map(f => el('div', { className: f.faellig < jetzt ? 'frist drueber' : 'frist' }, el('div', {}, el('b', { textContent: f.titel }), el('div', { className: 'klein' }, lage(f, jetzt)), dazu(f, zaehler)), erledigen && abhakknopf(f, erledigen))));
 }
 
 /** Alle Erinnerungen. tun = { erledigen(f), aendern(f)?, loeschen(f)?, oeffnen(f)? }, am iPhone gibt es nur erledigen, bei einem älteren PC auch das nicht. */
@@ -48,7 +45,7 @@ export function fristenliste(fristen, zaehler, tun) {
 
 /** Was regelmäßig zu tun ist, passend zu den vorhandenen Zählern. schluessel: Art und Zähler, daran erkennt Meterizer, was es schon gibt oder ausgeblendet ist. */
 export function vorschlaege(fristen, zaehler, jetzt = heute(), aus = []) {
-  const jahr = +jetzt.slice(0, 4), naechster = (...tage) => [0, 1].flatMap(n => tage.map(t => `${jahr + n}-${t}`)).filter(d => d >= jetzt).sort()[0], da = zaehler.filter(z => z.aktiv), letzter = (z, was) => z.heizzeiten?.map(h => h[was]).filter(Boolean).sort().at(-1)?.slice(5);
+  const jahr = +jetzt.slice(0, 4), naechster = (...tage) => [0, 1].flatMap(n => tage.map(t => `${jahr + n}-${t}`)).filter(d => d >= jetzt).sort()[0], da = zaehler.filter(z => z.aktiv && !z.fremd), letzter = (z, was) => z.heizzeiten?.map(h => h[was]).filter(Boolean).sort().at(-1)?.slice(5);
   const tag = t => t === '02-29' ? '02-28' : t, neu = (vorlage, titel, z, faellig, monate, vorlauf, notiz = '') => ({ vorlage, titel, zaehler_id: z?.id ?? null, faellig, monate, vorlauf, notiz, schluessel: `${vorlage}-${z?.id ?? ''}` });
   const monatlich = Array.from({ length: 12 }, (_, i) => `${String(i + 1).padStart(2, '0')}-01`);
   return [...da.flatMap(z => z.zaehlwerke.some(w => w.richtung === 'einspeisung') ? [neu('einspeisung', 'Einspeisung an den Netzbetreiber melden', z, naechster('12-31'), 12, 14)]
